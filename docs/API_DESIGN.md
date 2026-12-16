@@ -1,0 +1,253 @@
+# CiteTrace — API Design
+
+**Status:** Initial contract draft  
+**Last updated:** 2026-12-16  
+**Related documents:** [PRD.md](PRD.md) · [SYSTEM_DESIGN_ARCHITECTURE.md](SYSTEM_DESIGN_ARCHITECTURE.md) · [DATABASE_DESIGN.md](DATABASE_DESIGN.md)
+
+## 1. Purpose and conventions
+
+This document proposes the V1 HTTP API for CiteTrace. The Next.js server owns application routes and authentication integration. Better Auth exposes its own auth endpoints; application resources use the `/api/v1` prefix. This is a draft contract, not implemented behavior.
+
+- Base path: `/api/v1`
+- Content type: JSON except multipart upload requests or direct object-storage uploads.
+- Authentication: Better Auth session cookie; all resource routes require an authenticated session unless marked public.
+- Authorization: derive `ownerId` from the session. Never accept it from request bodies or query parameters.
+- IDs: opaque strings representing internal MongoDB IDs; clients must not infer authority from them.
+- Timestamps: ISO-8601 UTC strings.
+- Pagination: opaque cursor, stable ordering by `createdAt` descending and ID descending.
+- Mutations: support an `Idempotency-Key` header for retriable create/submit operations.
+- API versioning: breaking contract changes require a new version or a documented migration window.
+
+## 2. Common response shapes
+
+### Success envelope
+
+```json
+{
+  "data": {},
+  "meta": { "requestId": "req_..." }
+}
+```
+
+List responses include `meta.nextCursor` (string or `null`). Async operations include a resource state and identifier. Do not return database internals, provider credentials, object keys, signed URLs beyond their intended upload/download response, or raw provider errors.
+
+### Error envelope
+
+```json
+{
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "The request could not be accepted.",
+    "requestId": "req_...",
+    "details": [{ "field": "name", "reason": "required" }]
+  }
+}
+```
+
+Error `details` are safe, bounded validation information. Do not disclose whether another user's resource exists.
+
+| HTTP | Meaning |
+| --- | --- |
+| 400 | Invalid request shape or unsupported value. |
+| 401 | Missing or invalid session. |
+| 403 | Authenticated, but action is not permitted. |
+| 404 | Resource absent or not visible to this user. |
+| 409 | State or idempotency conflict. |
+| 413 | Upload exceeds configured limit. |
+| 415 | Unsupported file format. |
+| 422 | Valid request but content cannot be processed (for example, empty extraction). |
+| 429 | Rate or resource limit reached. |
+| 500 | Unexpected internal failure; response contains no sensitive details. |
+| 503 | A required dependency is temporarily unavailable. |
+
+## 3. Authentication
+
+Better Auth manages registration, sign-in, sign-out, sessions, and configured account recovery endpoints. Exact routes and payloads follow the pinned Better Auth configuration and are not duplicated here. Application routes read the verified session server-side and map its user ID to `ownerId`.
+
+Candidate auth flows:
+
+- `POST` registration/sign-in through Better Auth configured endpoints.
+- `POST` sign-out through Better Auth.
+- Session lookup through Better Auth client/server helpers; no custom endpoint unless the UI requires a sanitized `/api/v1/me` response.
+
+Public self-registration and account recovery configuration remain product/deployment decisions. Every application route still checks ownership even when the user is authenticated.
+
+## 4. Collections
+
+### `POST /collections`
+
+Create a collection.
+
+Request:
+
+```json
+{ "name": "Machine learning papers", "description": "Optional description" }
+```
+
+Response `201`: `{ id, name, description, documentCount, createdAt, updatedAt }`.
+
+### `GET /collections`
+
+List the caller's collections. Query: `limit` (bounded) and `cursor` (optional).
+
+### `GET /collections/:collectionId`
+
+Return one collection only if owned by the caller.
+
+### `PATCH /collections/:collectionId`
+
+Update `name` and/or `description`. Reject empty names and unsupported fields.
+
+### `DELETE /collections/:collectionId`
+
+Proposed behavior: return `409 COLLECTION_NOT_EMPTY` unless the request explicitly opts into deleting contained documents, or define cascading deletion as the default. This behavior must be finalized before implementation because it schedules multi-store cleanup.
+
+## 5. Documents and upload
+
+### `POST /collections/:collectionId/uploads`
+
+Initiate an upload for a supported PDF, DOCX, Markdown, or plain text file. The implementation may use server-proxied multipart upload or a short-lived signed upload target; the latter is returned only after owner authorization.
+
+Request metadata example:
+
+```json
+{
+  "fileName": "paper.pdf",
+  "mediaType": "application/pdf",
+  "byteSize": 812345,
+  "checksumSha256": "hex-digest"
+}
+```
+
+Response `201`:
+
+```json
+{
+  "data": {
+    "document": { "id": "doc_...", "status": "UPLOADING", "fileName": "paper.pdf" },
+    "upload": { "method": "PUT", "url": "short-lived-url", "headers": {}, "expiresAt": "..." }
+  },
+  "meta": { "requestId": "req_..." }
+}
+```
+
+If the server proxies upload, it may instead accept multipart bytes and return the queued document directly. Choose one flow when object storage is selected. Validate actual bytes, signatures, size, and ownership server-side; client metadata is advisory.
+
+### `POST /documents/:documentId/complete-upload`
+
+For direct-to-storage uploads, verify the object exists and matches expected size/checksum, then atomically enqueue ingestion. Idempotent completion returns the existing state. Response `202`: sanitized document summary and current status.
+
+### `GET /collections/:collectionId/documents`
+
+List owner-scoped documents. Filters: `status`, `limit`, `cursor`. Include ID, original filename, format, size, status, safe error category, timestamps, extracted page/chunk counts when ready. Never return object keys.
+
+### `GET /documents/:documentId`
+
+Return a sanitized owner-scoped document detail.
+
+### `GET /documents/:documentId/status`
+
+Return ingestion status, stage, progress counts if available, retryability, and safe error information. Do not promise precise percentage unless the worker can measure it reliably.
+
+### `POST /documents/:documentId/retry`
+
+Retry a retryable failed ingestion job. Require an idempotency key; reject non-retryable or already-running states. Response `202` with job/document status.
+
+### `DELETE /documents/:documentId`
+
+Mark the document `DELETING` immediately so new retrieval excludes it, then enqueue idempotent cleanup of Qdrant points and stored files. Response `202` with deletion state. Status endpoint can report eventual `DELETED`.
+
+### `GET /documents/:documentId/download`
+
+After ownership validation, return a short-lived redirect or a short-lived signed URL for the original file. Do not persist the signed URL.
+
+## 6. Question answering
+
+### `POST /collections/:collectionId/queries`
+
+Submit a question scoped to a collection. Optional `documentIds` narrows the search to an owner-verified subset.
+
+Request:
+
+```json
+{
+  "question": "How do the papers compare on evaluation methodology?",
+  "documentIds": ["doc_a", "doc_b"],
+  "options": { "includeEvidence": true }
+}
+```
+
+Response `200` for synchronous V1 query:
+
+```json
+{
+  "data": {
+    "queryId": "qry_...",
+    "status": "COMPLETED",
+    "answer": {
+      "text": "...",
+      "outcome": "ANSWERED",
+      "citations": [
+        {
+          "id": "C1",
+          "documentId": "doc_...",
+          "fileName": "paper.pdf",
+          "pageStart": 4,
+          "pageEnd": 5,
+          "headingPath": ["Methods", "Evaluation"],
+          "chunkId": "opaque-chunk-id",
+          "excerpt": "..."
+        }
+      ]
+    },
+    "retrieval": { "mode": "hybrid_rrf", "candidateCount": 18 },
+    "timingsMs": { "retrieval": 120, "generation": 900, "total": 1050 }
+  },
+  "meta": { "requestId": "req_..." }
+}
+```
+
+`outcome` is `ANSWERED` or `INSUFFICIENT_EVIDENCE`. Each citation ID must map to a passage actually supplied to the answer model. `excerpt` is bounded and sanitized. Do not expose raw vector scores as confidence.
+
+If query execution must be asynchronous due to provider or hosting limits, return `202` with a query resource and provide `GET /queries/:queryId`. Keep this implementation choice open until latency and hosting behavior are measured.
+
+### `GET /queries/:queryId`
+
+Optional query-history endpoint, owner-scoped. Only implement if query history is a product feature and retention rules are decided. It returns stored sanitized data; it must not reconstruct a past answer from changed documents without indicating that it is a new run.
+
+## 7. Health and operational endpoints
+
+- `GET /api/health/live`: process is running; no dependency checks that make liveness flap.
+- `GET /api/health/ready`: verify required config and dependency readiness; return a minimal status and appropriate `503` when not ready. Protect detailed diagnostics from public exposure.
+- Worker operations (retry, reindex, reconciliation) should use authenticated internal tooling or queue operations, not public arbitrary job mutation endpoints.
+
+## 8. Idempotency, concurrency, and retries
+
+- Require `Idempotency-Key` for upload initiation, upload completion, ingestion retry, and any mutation whose network retry could create duplicate work.
+- Scope keys to authenticated owner and operation. Store a canonical request hash; same key and same request replays the sanitized result, while same key with a different request returns `409 IDEMPOTENCY_KEY_REUSED`.
+- Use conditional state transitions and job lease tokens for worker races. A duplicate completion or retry should not create parallel active jobs for the same document version/index generation.
+- The client may poll status with backoff. Avoid tight polling and return `Retry-After` for rate limiting.
+- Provider calls are not exactly-once. Use idempotent index point IDs, record attempt state, and reconcile ambiguous failures.
+
+## 9. Security and privacy requirements
+
+- Derive owner identity only from the validated server session.
+- Every resource lookup includes both resource ID and owner ID, including nested collection/document relationships.
+- Build Qdrant filters on the server from verified resources; do not accept raw filters or user IDs from clients.
+- Check the collection belongs to the user before initiating upload, query, delete, or download.
+- Use CSRF protections appropriate to cookie-authenticated mutation routes and same-site secure cookies in production.
+- Apply request size, question length, per-user rate, and concurrent-job limits.
+- Sanitize errors and excerpts; never return credentials, raw provider messages, storage keys, or internal stack traces.
+- Avoid storing query/answer text until query-history retention has been chosen; default telemetry should use IDs and configuration metadata.
+
+## 10. Contract decisions to settle
+
+- Choose direct-to-object-storage or server-proxied uploads after selecting storage.
+- Decide collection cascade deletion behavior.
+- Decide whether queries are synchronous or return an asynchronous query resource.
+- Decide whether query history is a V1 feature and define retention/export/deletion.
+- Set upload limits, pagination bounds, question limits, and rate limits after baseline testing.
+- Pin exact Better Auth endpoints/configuration and document any app-specific `/me` endpoint.
+- Define detailed error codes and validation schema in shared API types during implementation.
+
+No endpoint in this document is implemented merely by being specified here.
