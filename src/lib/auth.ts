@@ -45,7 +45,7 @@ export const auth = betterAuth({
   baseURL: appBaseUrl,
   secret: authSecret ?? "local-development-secret-set-better-auth-secret",
   database: mongodbAdapter(database),
-  plugins: [
+  plugins: process.env.BETTER_AUTH_API_KEY ? [
     dash({ apiKey: process.env.BETTER_AUTH_API_KEY }),
     sentinel({
       apiKey: process.env.BETTER_AUTH_API_KEY,
@@ -56,7 +56,7 @@ export const auth = betterAuth({
         },
       },
     }),
-  ],
+  ] : [],
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 12,

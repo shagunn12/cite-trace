@@ -1,0 +1,136 @@
+import { createHash, randomUUID } from "node:crypto";
+import { unlink } from "node:fs/promises";
+import { getServerSession } from "@/lib/server-session";
+import { chunkPages, cleanExtractedPages, getFileType, MAX_UPLOAD_BYTES, safeDisplayName, storeOriginal, verifyAndExtract } from "@/lib/ingestion";
+import { getDatabase } from "@/lib/mongodb";
+import type { Document as MongoDocument } from "mongodb";
+import { connection } from "next/server";
+interface AppDbDocument extends MongoDocument { _id: string }
+const MAX_BATCH_BYTES = 100 * 1024 * 1024;
+const MAX_MULTIPART_BODY_BYTES = MAX_BATCH_BYTES + 1024 * 1024;
+
+export async function GET() {
+  await connection();
+  const session = await getServerSession();
+  if (!session) return Response.json({ error: { code: "UNAUTHORIZED", message: "Sign in to view documents." } }, { status: 401 });
+  try {
+    const db = await getDatabase();
+    const documents = await db.collection("documents").find({ ownerId: session.user.id }, { projection: { objectKey: 0, absolutePath: 0 } }).sort({ createdAt: -1 }).limit(100).toArray();
+    return Response.json({ data: documents.map((doc) => ({ ...doc, id: doc._id.toString(), _id: undefined })) });
+  } catch {
+    return Response.json({ error: { code: "SERVICE_UNAVAILABLE", message: "Document storage is not available." } }, { status: 503 });
+  }
+}
+
+export async function POST(request: Request) {
+  await connection();
+  let session: Awaited<ReturnType<typeof getServerSession>>;
+  try { session = await getServerSession(); }
+  catch { return Response.json({ error: { code: "AUTH_UNAVAILABLE", message: "Authentication could not be reached. Check MongoDB and restart the server." } }, { status: 503 }); }
+  if (!session) return Response.json({ error: { code: "UNAUTHORIZED", message: "Sign in to upload documents." } }, { status: 401 });
+  const contentLength = Number(request.headers.get("content-length") ?? 0);
+  if (contentLength > MAX_MULTIPART_BODY_BYTES) return Response.json({ error: { code: "BATCH_TOO_LARGE", message: "A batch can contain up to 100 MiB total." } }, { status: 413 });
+
+  let body: Uint8Array;
+  try { body = await readBodyWithLimit(request, MAX_MULTIPART_BODY_BYTES); }
+  catch (error) {
+    if (error instanceof Error && error.message === "BODY_TOO_LARGE") return Response.json({ error: { code: "BATCH_TOO_LARGE", message: "A batch can contain up to 100 MiB total." } }, { status: 413 });
+    return Response.json({ error: { code: "INVALID_MULTIPART", message: "Choose a valid file to upload." } }, { status: 400 });
+  }
+
+  let form: FormData;
+  try {
+    const headers = new Headers(request.headers);
+    headers.delete("content-length");
+    form = await new Request(request.url, { method: "POST", headers, body: Buffer.from(body) }).formData();
+  } catch { return Response.json({ error: { code: "INVALID_MULTIPART", message: "Choose a valid file to upload." } }, { status: 400 }); }
+  const files = [...form.getAll("files"), ...form.getAll("file")].filter((item): item is File => item instanceof File && item.size > 0);
+  if (!files.length) return Response.json({ error: { code: "FILE_REQUIRED", message: "Choose one or more files to upload." } }, { status: 400 });
+  if (files.length > 10) return Response.json({ error: { code: "TOO_MANY_FILES", message: "Upload up to 10 files at a time." } }, { status: 400 });
+  const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
+  if (totalBytes > MAX_BATCH_BYTES) return Response.json({ error: { code: "BATCH_TOO_LARGE", message: "A batch can contain up to 100 MiB total." } }, { status: 413 });
+  const results = [];
+  for (const item of files) {
+    try { results.push({ fileName: safeDisplayName(item.name), ok: true, document: await ingestOne(item, session.user.id) }); }
+    catch (error) { results.push({ fileName: safeDisplayName(item.name), ok: false, error: uploadError(error) }); }
+  }
+  const succeeded = results.filter((result) => result.ok).length;
+  return Response.json({ data: { results, succeeded, failed: results.length - succeeded } }, { status: succeeded === results.length ? 201 : succeeded ? 207 : 422 });
+}
+
+async function readBodyWithLimit(request: Request, maxBytes: number): Promise<Uint8Array> {
+  if (!request.body) return new Uint8Array();
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > maxBytes) {
+        await reader.cancel();
+        throw new Error("BODY_TOO_LARGE");
+      }
+      chunks.push(value);
+    }
+  } finally { reader.releaseLock(); }
+  const body = new Uint8Array(size);
+  let offset = 0;
+  for (const chunk of chunks) { body.set(chunk, offset); offset += chunk.byteLength; }
+  return body;
+}
+
+async function ingestOne(item: File, ownerId: string) {
+  if (item.size > MAX_UPLOAD_BYTES) throw new UploadFailure("FILE_TOO_LARGE", "Files must be 20 MiB or smaller.", 413);
+  const type = getFileType(item.name);
+  if (!type) throw new UploadFailure("UNSUPPORTED_FILE_TYPE", "Upload a PDF, DOCX, Markdown, or TXT file.", 415);
+  const filename = safeDisplayName(item.name);
+  const bytes = Buffer.from(await item.arrayBuffer());
+  const documentId = randomUUID();
+  let absolutePath: string | undefined;
+  let database: Awaited<ReturnType<typeof getDatabase>> | undefined;
+  const now = new Date();
+  try {
+    const sourcePages = await verifyAndExtract(bytes, type.extension);
+    const cleaned = cleanExtractedPages(sourcePages);
+    const extractedPages = cleaned.pages.filter((page) => page.text.length > 0);
+    const chunks = chunkPages(extractedPages);
+    const stored = await storeOriginal(ownerId, documentId, filename, bytes);
+    absolutePath = stored.absolutePath;
+    database = await getDatabase();
+    const doc = {
+      _id: documentId, ownerId, collectionId: "default", originalName: filename,
+      mediaType: type.mediaType, extension: type.extension, byteSize: bytes.length,
+      checksumSha256: createHash("sha256").update(bytes).digest("hex"), objectKey: stored.objectKey,
+      status: "READY", stage: "COMPLETED", extractedCharacterCount: cleaned.metrics.cleanedCharacters,
+      processing: { ...cleaned.metrics, sourcePageCount: sourcePages.length, retainedPageCount: extractedPages.length, chunkSizeCharacters: 3200, overlapCharacters: 480, chunkerVersion: "boundary-aligned-3200-480-v3" },
+      pageCount: type.extension === "pdf" ? sourcePages.length : null, chunkCount: chunks.length,
+      parserVersion: type.extension === "pdf" ? "pdf-parse" : type.extension === "docx" ? "mammoth" : "plain-text-v1",
+      chunkerVersion: "boundary-aligned-3200-480-v3", failure: null, createdAt: now, updatedAt: now, indexedAt: null,
+    };
+    await database.collection<AppDbDocument>("documents").insertOne(doc);
+    if (chunks.length) await database.collection<AppDbDocument>("document_chunks").insertMany(chunks.map((chunk) => ({ ...chunk, _id: `${documentId}:${chunk.index}`, documentId, ownerId, createdAt: now })));
+    return { id: documentId, fileName: filename, extension: type.extension, byteSize: bytes.length, status: "READY", chunkCount: chunks.length, pageCount: doc.pageCount, createdAt: now.toISOString() };
+  } catch (error) {
+    if (database) {
+      await Promise.all([
+        database.collection("document_chunks").deleteMany({ documentId, ownerId }),
+        database.collection<AppDbDocument>("documents").deleteOne({ _id: documentId, ownerId }),
+      ]).catch(() => undefined);
+    }
+    if (absolutePath) await unlink(absolutePath).catch(() => undefined);
+    throw error;
+  }
+}
+
+class UploadFailure extends Error {
+  constructor(readonly code: string, message: string, readonly status: number) { super(message); }
+}
+
+function uploadError(error: unknown) {
+  if (error instanceof UploadFailure) return { code: error.code, message: error.message };
+  if (error instanceof Error && error.message === "NO_EXTRACTABLE_TEXT") return { code: "NO_EXTRACTABLE_TEXT", message: "No selectable text was found. Scanned PDFs need OCR, which is not enabled yet." };
+  if (error instanceof Error && error.message === "INVALID_FILE") return { code: "INVALID_FILE", message: "The file content does not match its extension or is not valid text." };
+  return { code: "INGESTION_FAILED", message: "The file could not be processed. Check the MongoDB connection, then try again." };
+}

@@ -8,7 +8,7 @@
 
 This document defines the proposed persistence model for CiteTrace V1. MongoDB is the system of record for authentication and application metadata. Qdrant is a derived search index for chunk vectors and payload. Private object storage holds uploaded source files and, if needed, intermediate extraction artifacts.
 
-This is a logical design, not an applied schema or migration. Collection names and fields are proposed. Confirm the exact Better Auth adapter schema, indexes, R2 account/bucket configuration, vector dimensions, sparse encoder format, and queue implementation before implementation.
+This is a logical design, not an applied schema or migration. The local upload slice currently writes `documents` and `document_chunks` records; collections and chunks remain implementation-specific and may need migration to match this proposal. Confirm the exact Better Auth adapter schema, indexes, R2 account/bucket configuration, vector dimensions, sparse encoder format, and queue implementation before hosted implementation.
 
 ## 2. Storage responsibilities
 

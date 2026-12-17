@@ -1,11 +1,23 @@
 import Link from "next/link";
-import { CiteShell, SampleLabel } from "@/components/cite-shell";
+import { notFound } from "next/navigation";
+import { CiteShell } from "@/components/cite-shell";
+import { getServerSession } from "@/lib/server-session";
+import { getDatabase } from "@/lib/mongodb";
+import type { Document as MongoDocument } from "mongodb";
+interface AppDbDocument extends MongoDocument { _id: string; index: number; text: string; pageStart: number | null; pageEnd: number | null; headingPath: string[]; charStart: number; charEnd: number; ownerId: string; documentId: string; originalName: string; extension: string; pageCount: number | null }
 
-export default function DocumentPage() {
- return <CiteShell active="documents"><div className="content-wrap document-page">
-  <div className="breadcrumbs"><Link href="/workspace">← Research Workspace</Link><span>/</span><Link href="/answer">Answer &amp; Evidence</Link><SampleLabel/></div>
-  <header className="document-heading"><div><span className="eyebrow">PDF · 19 pages</span><h1>lewis-2020-rag-knowledge-nlp.pdf</h1><p>Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks · Lewis et al. (2020)</p></div><span className="status-badge ready">✓ Ready</span></header>
-  <div className="document-grid"><section className="reader"><div className="reader-toolbar"><div><button className="section-pill active">3.1 Retriever</button><button className="section-pill">3.2 Generator</button><button className="section-pill">4.1 Results</button></div><div><button className="button secondary" aria-label="Previous page">‹</button><span className="page-count">Page 4 of 19</span><button className="button secondary" aria-label="Next page">›</button></div></div><article className="panel paper-page"><div className="paper-section"><div className="paper-kicker">3.1 Retriever: DPR <span>p. 4 · ¶1</span></div><p>The retrieval component pη(z|x) is based on Dense Passage Retrieval (DPR). DPR follows a bi-encoder architecture using two BERT-base models to map input queries and candidate text passages into a shared dense vector space.</p><div className="highlight-passage" id="p1"><div><b>[1]</b><span>p. 4 · ¶2 · cited passage</span></div><p>We split each Wikipedia article into disjoint 100-word chunks, yielding 21M documents. Dense Passage Retrieval encodes both query and chunk into 768-dimensional vectors, allowing fast Maximum Inner Product Search (MIPS) via FAISS at inference time.</p></div></div><div className="paper-section"><div className="paper-kicker">3.2 Generator: BART <span>p. 4 · ¶3</span></div><p>The generator component pθ(yᵢ | x, z, y₁:ᵢ₋₁) is modeled using BART-large, a pre-trained sequence-to-sequence transformer. To condition on both input x and retrieved passage z, we concatenate them directly.</p></div></article></section>
-  <aside className="document-aside"><section className="panel ask-document"><h2>Ask this document</h2><p>Answers are restricted to passages extracted from this file.</p><textarea rows={3} placeholder="Ask a question about this document…" aria-label="Ask a question about this document"/><button className="button primary" type="button">Ask document</button></section><section className="panel metadata-card"><h2>Document metadata</h2><dl><div><dt>Format</dt><dd>PDF</dd></div><div><dt>Pages</dt><dd>19</dd></div><div><dt>Indexed passages</dt><dd>42</dd></div><div><dt>Uploaded</dt><dd>Dec 14, 2026</dd></div></dl></section><section className="panel cited-card"><h2>Cited locations</h2><a href="#p1"><b>[1]</b><span>p. 4 · §3.1 · 100-word chunks</span></a><a href="#p1"><b>[3]</b><span>p. 7 · §4.1 · DPR vs. BM25</span></a></section></aside></div>
- </div></CiteShell>;
+export default async function DocumentPage({ searchParams }: PageProps<"/document">) {
+  const { id } = await searchParams;
+  const session = await getServerSession();
+  if (!session || !id) notFound();
+  const db = await getDatabase();
+  const document = await db.collection<AppDbDocument>("documents").findOne({ _id: id, ownerId: session.user.id });
+  if (!document) notFound();
+  const chunks = await db.collection<AppDbDocument>("document_chunks").find({ documentId: id, ownerId: session.user.id }).sort({ index: 1 }).toArray();
+  return <CiteShell active="documents"><div className="content-wrap document-page">
+    <div className="breadcrumbs"><Link href="/workspace">← Document library</Link><span>/</span><span>Chunk preview</span></div>
+    <header className="document-heading"><div><span className="eyebrow">{document.extension.toUpperCase()} · {document.pageCount ? `${document.pageCount} pages` : "Text source"}</span><h1>{document.originalName}</h1><p>Extracted text preview before embedding and indexing.</p></div><span className="status-badge ready">{chunks.length} passages</span></header>
+    {document.processing && <section className="panel processing-summary"><h2>Processing summary</h2><dl><div><dt>Source text</dt><dd>{document.processing.sourceCharacters.toLocaleString()} characters</dd></div><div><dt>After cleanup</dt><dd>{document.processing.cleanedCharacters.toLocaleString()} characters</dd></div><div><dt>Normalized</dt><dd>{document.processing.removedCharacters.toLocaleString()} characters</dd></div><div><dt>Pages retained</dt><dd>{document.processing.retainedPageCount}{document.processing.blankPages ? ` · ${document.processing.blankPages} blank` : ""}</dd></div><div><dt>Chunking</dt><dd>{document.processing.chunkSizeCharacters} chars · {document.processing.overlapCharacters} overlap</dd></div></dl><p>Cleanup normalizes Unicode and line endings, removes control characters and repeated whitespace, and repairs likely line-wrap hyphenation. Original files remain unchanged.</p></section>}
+    <section className="chunk-preview-list">{chunks.map((chunk) => <article className="panel chunk-preview" key={chunk._id}><header><b>Passage {chunk.index + 1}</b><span>{chunk.pageStart ? `Page ${chunk.pageStart}` : `${chunk.charStart}–${chunk.charEnd} characters`}</span></header>{chunk.headingPath?.length > 0 && <div className="chunk-headings">{chunk.headingPath.join(" › ")}</div>}<p>{chunk.text}</p></article>)}</section>
+  </div></CiteShell>;
 }

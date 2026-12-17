@@ -1,11 +1,41 @@
 # CiteTrace — Product Status
 
-**Current stage:** Local UI foundation and Better Auth/MongoDB integration implemented; ingestion and RAG are not started.  
-**Next milestone:** Configure MongoDB locally, verify signup/sign-in/logout, then build the first document ingestion slice.  
+**Current stage:** Local UI and auth foundation plus a first-pass upload, extraction, cleaning, chunking, and preview slice implemented; MongoDB-backed upload verification and RAG indexing remain.  
+**Next milestone:** Verify authenticated uploads against the configured MongoDB, inspect chunk previews across all supported file types, then add embeddings and Qdrant indexing.  
 **Deployment target:** Vercel after local validation.  
 **Last updated:** 2026-12-16
 
 ## Product updates
+
+### 2026-12-17 — Preserve PDF page locations and chunk word boundaries
+
+- Replaced form-feed inference with `pdf-parse`'s per-page render callback, retaining actual page text and page number, including blank pages.
+- PDF text items on the same visual line now receive spaces based on measured item positions; line transitions remain line breaks, reducing accidental joins such as `notesPage`.
+- Chunk fallback boundaries now extend to a word boundary, and overlap starts align to word beginnings. Chunker version advanced to `boundary-aligned-3200-480-v3`.
+- Existing uploaded records retain their prior chunks; reupload is needed to see corrected extraction/chunking until a reprocess action is added.
+
+### 2026-12-17 — Inspectable text cleaning and chunk processing
+
+- Added a versioned cleaning step after extraction: Unicode NFKC normalization, newline/space normalization, control-character removal, and conservative line-wrap hyphen repair. Uploaded originals are untouched.
+- PDF extraction now retains original page numbering, including blank pages in source counts. Chunk boundaries prefer paragraph/line/sentence boundaries and retain Markdown heading paths.
+- Persisted character/page/chunk processing metrics and surfaced them in the owner-scoped preview before embedding.
+- `npm run lint` and `npm run build` pass; MongoDB Atlas access remains unavailable in the build environment, so persisted records need local verification.
+
+### 2026-12-17 — Batch document upload and parser startup fix
+
+- Fixed PDF parser package initialization by importing its library entry point rather than its self-test entry point, which was returning a Next.js HTML error instead of API JSON.
+- Upload picker accepts multiple files; endpoint processes up to 10 files (20 MiB each, 100 MiB per batch), returns per-file results, and refreshes the workspace while preserving the summary.
+- Client safely handles non-JSON server responses and displays an HTTP status plus recovery hint instead of a JSON parsing exception.
+- `npm run lint` and `npm run build` pass. Atlas SRV lookup still fails in this build environment, so actual authenticated database persistence must be checked from the user's local dev server.
+
+### 2026-12-17 — Local document ingestion and chunk preview
+
+- Added authenticated multipart upload/list endpoints for PDF, DOCX, Markdown, and UTF-8 TXT, with a 20 MiB server-enforced file limit and private `.local-storage/` originals.
+- Added PDF text extraction, DOCX extraction, conservative Unicode/whitespace cleanup, 800-token-equivalent character chunks with overlap, PDF page references, and Markdown heading paths.
+- Replaced the workspace sample library with owner-scoped MongoDB documents and added a chunk preview page before embedding/indexing. Scanned PDFs report missing selectable text; OCR is deferred.
+- Added optional Better Auth Infra plugin registration only when `BETTER_AUTH_API_KEY` is configured, preventing an unconfigured Dash plugin from blocking local workspace requests; added password visibility toggle.
+- `npm run lint` and `npm run build` pass. The build environment could not resolve the configured MongoDB Atlas SRV hostname, so live authenticated persistence and upload behavior still need verification.
+- Qdrant, embeddings, asynchronous durable ingestion jobs, deletion/retry handling, and R2 storage are not implemented.
 
 ### 2026-12-17 — Better Auth Sentinel protection registered
 

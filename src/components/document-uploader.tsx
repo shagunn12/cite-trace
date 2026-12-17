@@ -1,0 +1,40 @@
+"use client";
+
+import { useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+
+export function DocumentUploader() {
+  const router = useRouter();
+  const input = useRef<HTMLInputElement>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  async function upload(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const files = Array.from(input.current?.files ?? []);
+    if (!files.length) { setMessage("Choose one or more files first."); return; }
+    setBusy(true); setMessage(`Uploading ${files.length} file${files.length === 1 ? "" : "s"}…`);
+    const data = new FormData(); files.forEach((file) => data.append("files", file));
+    try {
+      const response = await fetch("/api/v1/documents", { method: "POST", body: data });
+      const body = await response.text();
+      let payload: { data?: { results?: Array<{ fileName: string; ok: boolean; document?: { chunkCount: number }; error?: { message: string } }>; succeeded?: number; failed?: number }; error?: { message?: string } };
+      try { payload = JSON.parse(body); }
+      catch { throw new Error(`Server returned an unreadable response (HTTP ${response.status}). Restart the app and check the server terminal for the error.`); }
+      if (!response.ok && !payload.data?.results) throw new Error(payload.error?.message ?? `Upload failed (HTTP ${response.status}).`);
+      const results = payload.data?.results ?? [];
+      const summary = results.map((result) => result.ok ? `✓ ${result.fileName}: ${result.document?.chunkCount ?? 0} passages` : `✕ ${result.fileName}: ${result.error?.message ?? "processing failed"}`).join("\n");
+      setMessage(`${payload.data?.succeeded ?? 0} uploaded · ${payload.data?.failed ?? 0} failed${summary ? `\n${summary}` : ""}`);
+      if ((payload.data?.succeeded ?? 0) > 0) {
+        if (input.current) input.current.value = "";
+        router.refresh();
+      }
+    } catch (error) { setMessage(error instanceof Error ? error.message : "Upload failed."); }
+    finally { setBusy(false); }
+  }
+  return <form className="upload-form" onSubmit={upload}>
+    <input ref={input} type="file" multiple accept=".pdf,.docx,.md,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain" aria-label="Select multiple PDF, DOCX, Markdown, or text files" />
+    <button className="button primary" disabled={busy} type="submit">{busy ? "Processing…" : "＋ Add document"}</button>
+    <span className="upload-hint">PDF, DOCX, MD, or TXT · up to 10 files · 20 MiB each · 100 MiB total</span>
+    {message && <p className="upload-message" role="status">{message}</p>}
+  </form>;
+}

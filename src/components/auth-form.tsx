@@ -12,6 +12,7 @@ export function AuthForm({ disabled = false }: AuthFormProps) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
 
@@ -46,7 +47,7 @@ export function AuthForm({ disabled = false }: AuthFormProps) {
     <form className="auth-form" onSubmit={submit}>
       {mode === "sign-up" && <label>Full name<input value={name} onChange={(event) => setName(event.target.value)} type="text" autoComplete="name" placeholder="Your name" minLength={2} maxLength={80} required disabled={disabled || pending} /></label>}
       <label>Email address<input value={email} onChange={(event) => setEmail(event.target.value)} type="email" autoComplete="email" placeholder="you@example.com" required disabled={disabled || pending} /></label>
-      <label>Password<input value={password} onChange={(event) => setPassword(event.target.value)} type="password" autoComplete={mode === "sign-in" ? "current-password" : "new-password"} placeholder={mode === "sign-in" ? "Enter your password" : "At least 12 characters"} minLength={12} maxLength={128} required disabled={disabled || pending} /></label>
+      <label>Password<span className="password-field"><input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete={mode === "sign-in" ? "current-password" : "new-password"} placeholder={mode === "sign-in" ? "Enter your password" : "At least 12 characters"} minLength={12} maxLength={128} required disabled={disabled || pending} /><button type="button" className="password-toggle" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} disabled={disabled || pending}>{showPassword ? "Hide" : "Show"}</button></span></label>
       {mode === "sign-in" && <a href="#forgot-password" className="forgot" aria-disabled="true" title="Password recovery will be added with email delivery">Forgot password?</a>}
       {error && <p className="auth-error" role="alert">{error}</p>}
       <button className="button primary" type="submit" disabled={disabled || pending}>{pending ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create account"}</button>

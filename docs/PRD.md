@@ -139,6 +139,15 @@ These are proposed starting choices to make the project concrete. Confirm compat
 | Ingestion jobs | MongoDB-backed durable job records with a separate worker | Run a worker process locally and as a separate hosted worker; web requests enqueue work and return. Reassess the queue if measured load requires it. |
 | AI services | OpenAI model lineup below as the initial candidate | Model IDs and token prices are user-supplied estimates; verify current availability and pricing before implementation. Keep providers configurable. |
 
+### Initial ingestion defaults
+
+- Maximum upload size: 20 MiB per file for V1; enforce on the server before persisting bytes.
+- Accept PDF, DOCX, Markdown, and plain text. Scanned PDFs without selectable text are reported as unsupported in V1; OCR is deferred.
+- Process synchronously for local development only, while recording ingestion state so work can move to a durable worker before hosted use.
+- Store originals under private local storage outside `public/`; hosted storage uses the same adapter with a private Cloudflare R2 bucket.
+- Preserve page numbers for PDF and heading/paragraph locations for text-like formats. Use versioned, overlapping chunks (initially 800 tokens with 120-token overlap) and evaluate before tuning.
+- Clean conservatively: normalize Unicode and line endings, remove extraction control characters and repeated whitespace, and repair likely PDF line-wrap hyphenation. Preserve headings, source page numbers, punctuation, and the untouched original; show processing metrics and chunk previews.
+
 ### Initial model and cost assumptions
 
 The following values were supplied for planning and are quoted per 1 million tokens. Treat them as estimates until checked against current provider pricing and account terms.

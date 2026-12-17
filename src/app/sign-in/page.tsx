@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { io } from "next/cache";
 import { AuthForm } from "@/components/auth-form";
 import { CiteLogo } from "@/components/cite-logo";
 import { authConfigurationReady } from "@/lib/auth";
@@ -17,6 +18,9 @@ async function SignInPanel({ searchParams }: SignInPageProps) {
   let databaseAvailable = authConfigurationReady;
   if (databaseAvailable) {
     try {
+      // Better Auth reads the current time while checking the session. Keep that
+      // request-specific work out of the prerendered sign-in shell.
+      await io();
       if (await getServerSession()) redirect("/workspace");
     } catch {
       databaseAvailable = false;
