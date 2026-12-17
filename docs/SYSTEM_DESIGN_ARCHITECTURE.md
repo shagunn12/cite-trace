@@ -36,6 +36,10 @@ The application will run locally during development. Vercel is the web hosting t
 
 Logical component boundaries do not imply separate deployables for the local prototype. In particular, the worker may initially run as a separate local process.
 
+### Implemented local slice
+
+The current app performs upload, extraction, cleaning, parent/child chunking, and MongoDB persistence synchronously in the Next.js route. When configured, the server embeds child passages through OpenAI and indexes them in Qdrant; search loads their larger parent context from MongoDB. A retry endpoint and owner-scoped dense evidence search are available. The initial parent/child character targets are provisional pending question-based retrieval evaluation. The local slice does not yet implement the separate worker, sparse vectors, RRF, answer generation, or citation validation described below.
+
 ## 4. High-level data flow
 
 ```mermaid

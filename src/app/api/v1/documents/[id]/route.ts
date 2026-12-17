@@ -3,6 +3,7 @@ import path from "node:path";
 import { connection } from "next/server";
 import { getServerSession } from "@/lib/server-session";
 import { getDatabase } from "@/lib/mongodb";
+import { deleteQdrantDocument, vectorServicesConfigured } from "@/lib/vector-index";
 import type { Document as MongoDocument } from "mongodb";
 
 interface StoredDocument extends MongoDocument { _id: string; ownerId: string; objectKey?: string; status?: string }
@@ -22,7 +23,12 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     if (!document) return Response.json({ error: { code: "NOT_FOUND", message: "Document not found." } }, { status: 404 });
 
     await documents.updateOne({ _id: id, ownerId: session.user.id }, { $set: { status: "DELETING", updatedAt: new Date() } });
+    if (document.indexStatus === "READY") await deleteQdrantDocument(id, session.user.id);
+    else if (["INDEXING", "FAILED"].includes(String(document.indexStatus)) && vectorServicesConfigured()) {
+      await deleteQdrantDocument(id, session.user.id).catch(() => undefined);
+    }
     await db.collection("document_chunks").deleteMany({ documentId: id, ownerId: session.user.id });
+    await db.collection("document_parent_chunks").deleteMany({ documentId: id, ownerId: session.user.id });
     if (document.objectKey) {
       const storageRoot = path.resolve(process.cwd(), ".local-storage");
       const objectPath = path.resolve(storageRoot, document.objectKey);

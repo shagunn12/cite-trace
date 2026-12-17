@@ -18,12 +18,12 @@ export function DocumentUploader() {
     try {
       const response = await fetch("/api/v1/documents", { method: "POST", body: data });
       const body = await response.text();
-      let payload: { data?: { results?: Array<{ fileName: string; ok: boolean; document?: { chunkCount: number }; error?: { message: string } }>; succeeded?: number; failed?: number }; error?: { message?: string } };
+      let payload: { data?: { results?: Array<{ fileName: string; ok: boolean; document?: { chunkCount: number; parentChunkCount?: number; indexStatus?: string }; error?: { message: string } }>; succeeded?: number; failed?: number }; error?: { message?: string } };
       try { payload = JSON.parse(body); }
       catch { throw new Error(`Server returned an unreadable response (HTTP ${response.status}). Restart the app and check the server terminal for the error.`); }
       if (!response.ok && !payload.data?.results) throw new Error(payload.error?.message ?? `Upload failed (HTTP ${response.status}).`);
       const results = payload.data?.results ?? [];
-      const summary = results.map((result) => result.ok ? `✓ ${result.fileName}: ${result.document?.chunkCount ?? 0} passages` : `✕ ${result.fileName}: ${result.error?.message ?? "processing failed"}`).join("\n");
+      const summary = results.map((result) => result.ok ? `✓ ${result.fileName}: ${result.document?.chunkCount ?? 0} searchable passages from ${result.document?.parentChunkCount ?? 0} context groups · ${result.document?.indexStatus === "READY" ? "indexed" : result.document?.indexStatus === "FAILED" ? "index failed; retry from the document list" : "needs indexing before search"}` : `✕ ${result.fileName}: ${result.error?.message ?? "processing failed"}`).join("\n");
       setMessage(`${payload.data?.succeeded ?? 0} uploaded · ${payload.data?.failed ?? 0} failed${summary ? `\n${summary}` : ""}`);
       if ((payload.data?.succeeded ?? 0) > 0) {
         if (input.current) input.current.value = "";

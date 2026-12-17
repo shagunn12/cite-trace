@@ -8,7 +8,7 @@
 
 This document defines the proposed persistence model for CiteTrace V1. MongoDB is the system of record for authentication and application metadata. Qdrant is a derived search index for chunk vectors and payload. Private object storage holds uploaded source files and, if needed, intermediate extraction artifacts.
 
-This is a logical design, not an applied schema or migration. The local upload slice currently writes `documents` and `document_chunks` records; collections and chunks remain implementation-specific and may need migration to match this proposal. Confirm the exact Better Auth adapter schema, indexes, R2 account/bucket configuration, vector dimensions, sparse encoder format, and queue implementation before hosted implementation.
+This is a logical design, not an applied schema or migration. The local upload slice currently writes `documents`, `document_parent_chunks`, and `document_chunks` records; collections and chunks remain implementation-specific and may need migration to match this proposal. Confirm the exact Better Auth adapter schema, indexes, R2 account/bucket configuration, vector dimensions, sparse encoder format, and queue implementation before hosted implementation.
 
 ## 2. Storage responsibilities
 
@@ -91,6 +91,7 @@ type Document = {
   objectKey: string;             // Private stable key; never a signed URL
   sourceVersion: number;
   status: "UPLOADING" | "QUEUED" | "PROCESSING" | "READY" | "FAILED" | "DELETING" | "DELETED";
+  indexStatus: "PENDING" | "INDEXING" | "READY" | "FAILED";
   failure: { code: string; message: string; retryable: boolean } | null;
   extractedCharacterCount: number | null;
   chunkCount: number | null;
@@ -112,6 +113,10 @@ type Document = {
   schemaVersion: 1;
 };
 ```
+
+The local synchronous implementation currently stores an application-generated string document ID, `collectionId: "default"`, ingestion `status`, and a separate `indexStatus`. It adds `embeddingModel` and `vectorCollection` to child chunk records after successful dense indexing. Treat the object-key/collection IDs in the production proposal as a migration target, not a claim that the local schema is already identical.
+
+The local `document_parent_chunks` records hold larger structure-aligned context text and source metadata. `document_chunks` holds smaller child passages with `parentId` references; Qdrant embeds and retrieves the child, while search loads the corresponding parent from MongoDB for surrounding context. Keep child citation offsets/page references distinct from the parent span.
 
 The application checks the file signature and allowlisted format; `mediaType` supplied by a browser is not trusted. Keep object keys opaque and scoped by an internal user/document identifier. The original filename is untrusted display text and must be escaped on render.
 
@@ -214,6 +219,8 @@ type ChunkPointPayload = {
   sparseEncoder: string;
 };
 ```
+
+The current local dense point payload is a smaller V1 subset: `ownerId`, `collectionId`, `documentId`, `chunkId`, `chunkIndex`, `parentId`, page range, heading path, and child passage text. Search first loads owner-owned MongoDB documents with `status: READY` and `indexStatus: READY`, then includes only those document IDs in the Qdrant filter. It loads parent context from MongoDB after retrieval. The current dense-only implementation does not yet store sparse vectors, source/index generations, or content hashes in Qdrant.
 
 - Point IDs are deterministic from document ID, source version, index generation, and chunk ordinal/content hash, or generated once and retained. The choice must make retries idempotent and replacement generations separable.
 - Dense vector name/dimension and distance metric depend on the selected embedding model; create a new compatible collection or named vector during a model/dimension migration.

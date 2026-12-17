@@ -139,9 +139,13 @@ If the server proxies upload, it may instead accept multipart bytes and return t
 - `GET /api/v1/documents` lists the caller's latest 100 documents and omits private storage keys.
 - `DELETE /api/v1/documents/:id` marks an owned document `DELETING`, then removes its local source file, chunks, and MongoDB document record. Cleanup is idempotent and can be retried after a partial failure.
 - The upload endpoint accepts repeated multipart `files` fields (up to 10 files, 20 MiB each, 100 MiB batch total) and returns one success/error result per file; partial success uses HTTP `207`. It caps the request stream at 101 MiB (including multipart overhead) before parsing form data, even when `Content-Length` is absent.
-- This local implementation uses an implicit `default` collection and synchronous processing. A durable job worker, collection CRUD, direct R2 uploads, idempotency keys, embeddings, and Qdrant indexing remain unimplemented.
-- Each stored document records a cleaning version and bounded processing metrics (source/cleaned character counts, blank/retained pages, chunk size/overlap and chunker version). Owner-scoped document preview displays cleaned chunks before embedding.
-- PDF extraction uses the parser's per-page callback; every chunk retains the page it came from. Chunk boundaries prefer paragraphs, lines, sentences, and words, and overlap starts are aligned to word boundaries.
+- This local implementation uses an implicit `default` collection and synchronous processing. It stores larger context units in `document_parent_chunks` and smaller child passages in `document_chunks`. If `OPENAI_API_KEY` and `QDRANT_URL` are configured, upload embeds and indexes the children before returning; otherwise the document remains `indexStatus: PENDING`. Embedding/index failures are reported as `FAILED` without discarding the original or cleaned text.
+- `POST /api/v1/documents/:id/index` retries indexing for an owned, ready document. `INDEXING` is claimed conditionally so concurrent retries do not duplicate active work.
+- `POST /api/v1/search` embeds the question and returns up to eight dense-retrieval child passages from owner-owned, `READY` indexed documents, with matching parent context from MongoDB. It accepts `{ "question": "...", "documentIds": ["..."] }`; `documentIds` is optional and narrows scope. Results include source document, child passage, page, heading, and parent context metadata, but no answer generation or similarity-as-confidence.
+- Document deletion removes indexed Qdrant points before MongoDB child/parent chunks and private local file cleanup. Stale vector points from failed indexing are excluded because search derives the permitted document IDs from MongoDB.
+- Sparse retrieval, RRF, answer generation, citation validation, durable ingestion jobs, collection CRUD, direct R2 uploads, and idempotency keys remain unimplemented.
+- Each stored document records a cleaning version and bounded processing metrics (source/cleaned character counts, blank/retained pages, parent/child size targets, overlap, and chunker version). Owner-scoped document preview displays child passages and their context-unit relationship before embedding.
+- PDF extraction uses the parser's per-page callback; every parent and child retains its source page. Chunk boundaries prefer Markdown heading/section, paragraph, line, sentence, and word boundaries, and child overlap starts are aligned to word boundaries. Current sizes are character-based starting settings, not final token-tuned values.
 - PDFs without selectable text return `422 NO_EXTRACTABLE_TEXT`; OCR is not enabled.
 
 ### `POST /documents/:documentId/complete-upload`
@@ -173,6 +177,8 @@ Mark the document `DELETING` immediately so new retrieval excludes it, then enqu
 After ownership validation, return a short-lived redirect or a short-lived signed URL for the original file. Do not persist the signed URL.
 
 ## 6. Question answering
+
+Evidence retrieval currently stops before this stage. The endpoint below remains a proposed future contract; it is not implemented by the dense search route.
 
 ### `POST /collections/:collectionId/queries`
 

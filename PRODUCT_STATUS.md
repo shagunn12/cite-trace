@@ -1,18 +1,28 @@
 # CiteTrace — Product Status
 
-**Current stage:** Local UI and auth foundation plus a first-pass upload, extraction, cleaning, chunking, and preview slice implemented; MongoDB-backed upload verification and RAG indexing remain.  
-**Next milestone:** Verify authenticated uploads against the configured MongoDB, inspect chunk previews across all supported file types, then add embeddings and Qdrant indexing.  
+**Current stage:** Local UI, authentication, upload, cleaning, hierarchical chunking, preview, and dense embedding/Qdrant retrieval paths implemented. MongoDB ping and OpenAI API checks pass; Qdrant is reachable but the collection has not been created. End-to-end indexing and search are not yet verified.
+**Next milestone:** Upload a sample document, let indexing create the Qdrant collection, verify evidence search, and evaluate chunk sizes against representative questions; then add answer generation with validated citations.
 **Deployment target:** Vercel after local validation.  
-**Last updated:** 2026-12-16
+**Last updated:** 2026-12-17
 
 ## Product updates
+
+### 2026-12-17 — Dense embeddings and evidence retrieval foundation
+
+- Added server-side OpenAI embeddings with configurable model/dimensions and a Qdrant dense collection with stable point IDs and owner/document payload filters.
+- Changed chunking to structure-aware parent context units with recursively split child passages; child vectors drive retrieval, and the matching parent can be inspected as wider context. The starting size settings are provisional character targets pending question-based evaluation.
+- Uploads attempt indexing when the services are configured; otherwise documents remain `PENDING`. Added authenticated index/retry action and visible indexing states.
+- Added authenticated dense search that returns ranked source passages and page/heading metadata. The UI links each result to its document passage and does not show similarity as confidence.
+- Document deletion now removes Qdrant points for indexed documents. Search only includes owner-owned documents whose index state is `READY`.
+- Replaced the sample generated answer page with a clear notice: answer generation, citation validation, sparse retrieval, and RRF are still future work.
+- Added local environment placeholders for OpenAI and Qdrant. End-to-end verification is blocked until MongoDB, Qdrant, and an embedding API key are available.
 
 ### 2026-12-17 — Document deletion and upload progress state
 
 - Added owner-scoped, retryable document deletion for local originals and extracted chunk records; documents in `DELETING` are hidden from the workspace while cleanup runs.
 - Added inline delete confirmation in the document list and preview.
 - Added an accessible indeterminate progress bar and per-file skeleton rows during upload and synchronous extraction. It communicates work without inventing a percent complete.
-- Deletion will also need Qdrant point cleanup once vector indexing is implemented.
+- Deletion removes Qdrant points for indexed documents before deleting their chunk records.
 
 ### 2026-12-17 — Preserve PDF page locations and chunk word boundaries
 
@@ -94,7 +104,8 @@
 | API design | Draft | [API_DESIGN.md](API_DESIGN.md); no endpoints implemented. |
 | Local application foundation | Implemented | Next.js app with Stitch-inspired workspace, answer/evidence, document detail, and email/password authentication UI. |
 | Authentication | Implemented; DB verification pending | Better Auth email/password, protected routes, session display, and sign-out. Requires configured MongoDB. |
-| RAG ingestion and retrieval | Not started | No parser, embeddings, Qdrant collection, RRF query, or answer generation implemented. |
+| RAG ingestion and dense retrieval | Implemented in code; end-to-end verification pending | Parsing, cleaning, parent-child chunking, configurable embeddings, Qdrant indexing/retry, and owner-scoped dense passage search. MongoDB and OpenAI checks pass; Qdrant is reachable but still needs its collection created during indexing. |
+| Answer generation, citation validation, sparse retrieval, and RRF | Not started | Dense search returns evidence only; no generated answers yet. |
 | Evaluation dataset and harness | Not started | Quality targets and baseline remain open. |
 | Hosted deployment | Not started | Vercel is the target; hosting path not yet verified. |
 
@@ -106,8 +117,9 @@
 | P0 | Configure storage adapter for local files and Cloudflare R2; select ingestion worker hosting and sparse encoder; verify proposed embedding/generator models and pricing. | Planned |
 | P0 | Define local environment and app skeleton with server-only configuration. | Planned |
 | P1 | Verify Better Auth against configured MongoDB; implement owner-scoped application collections/documents. | In progress |
-| P1 | Implement private upload, asynchronous ingestion, parsing, chunking, and status/retry flow. | Planned |
-| P1 | Index dense and sparse chunk representations in Qdrant; measure dense, sparse, and RRF retrieval. | Planned |
+| P1 | Verify local authenticated upload, embedding, Qdrant indexing, retry, search, and deletion against live services. | Ready for end-to-end verification with configured services |
+| P1 | Build question/evidence evaluation set; compare token-sized parent/child configurations and select a measured default. | Planned; current character targets are provisional |
+| P1 | Add lexical retrieval and Reciprocal Rank Fusion; measure dense, sparse, and hybrid retrieval. | Planned |
 | P1 | Implement evidence-grounded answers with validated citations and insufficient-evidence behavior. | Planned |
 | P1 | Create evaluation corpus, harness, and baseline quality report. | Planned |
 | P2 | Add reranking if evaluation shows a worthwhile improvement. | Planned |

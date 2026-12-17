@@ -13,7 +13,9 @@ const MIME_BY_EXTENSION: Record<string, string> = {
 };
 
 export type ExtractedPage = { page: number | null; text: string };
-export type TextChunk = { index: number; text: string; pageStart: number | null; pageEnd: number | null; headingPath: string[]; charStart: number; charEnd: number };
+export type TextParentChunk = { index: number; text: string; pageStart: number | null; pageEnd: number | null; headingPath: string[]; charStart: number; charEnd: number };
+export type TextChunk = TextParentChunk & { parentIndex: number };
+export type ChunkedText = { parents: TextParentChunk[]; children: TextChunk[] };
 export type CleanedText = { pages: ExtractedPage[]; metrics: { sourceCharacters: number; cleanedCharacters: number; removedCharacters: number; blankPages: number; cleaningVersion: string } };
 
 export function getFileType(filename: string) {
@@ -89,41 +91,81 @@ function normalizeText(value: string) {
     .trim();
 }
 
-export function chunkPages(pages: ExtractedPage[]): TextChunk[] {
-  const maxChars = 3200; // approximately 800 tokens
-  const overlap = 480; // approximately 120 tokens
-  const chunks: TextChunk[] = [];
+export function chunkPages(pages: ExtractedPage[]): ChunkedText {
+  // Provisional hierarchy: parent contexts are about 800 tokens, child retrieval units about 300.
+  // These are character targets and must be tuned with the question evaluation set.
+  const parentMaxChars = 3200;
+  const childMaxChars = 1200;
+  const childOverlapChars = 160;
+  const parents: TextParentChunk[] = [];
+  const children: TextChunk[] = [];
   let globalOffset = 0;
   for (const page of pages) {
     const text = page.text;
     const headings: Array<{ offset: number; title: string; level: number }> = [];
     for (const match of text.matchAll(/^\s*(#{1,6})\s+(.+?)\s*#*\s*$/gm)) headings.push({ offset: match.index ?? 0, title: match[2], level: match[1].length });
-    let start = 0;
-    while (start < text.length) {
-      const end = findChunkEnd(text, start, Math.min(start + maxChars, text.length), start + maxChars * 0.6);
-      const chunkText = text.slice(start, end).trim();
-      if (chunkText) {
+    let parentStart = 0;
+    while (parentStart < text.length) {
+      const nextHeading = headings.find((heading) => heading.offset > parentStart);
+      const sectionEnd = nextHeading?.offset ?? text.length;
+      const targetEnd = Math.min(parentStart + parentMaxChars, sectionEnd);
+      const parentEnd = targetEnd >= sectionEnd
+        ? sectionEnd
+        : findChunkEnd(text, parentStart, targetEnd, Math.min(parentStart + parentMaxChars * 0.6, targetEnd), sectionEnd);
+      const parentRawText = text.slice(parentStart, parentEnd);
+      const parentLeadingTrim = parentRawText.length - parentRawText.trimStart().length;
+      const parentText = parentRawText.trim();
+      if (parentText) {
         const headingPath: string[] = [];
         for (const heading of headings) {
-          if (heading.offset > start) break;
+          if (heading.offset > parentStart) break;
           headingPath[heading.level - 1] = heading.title;
         }
-        chunks.push({ index: chunks.length, text: chunkText, pageStart: page.page, pageEnd: page.page, headingPath: headingPath.filter(Boolean), charStart: globalOffset + start, charEnd: globalOffset + end });
+        const parent: TextParentChunk = {
+          index: parents.length,
+          text: parentText,
+          pageStart: page.page,
+          pageEnd: page.page,
+          headingPath: headingPath.filter(Boolean),
+          charStart: globalOffset + parentStart + parentLeadingTrim,
+          charEnd: globalOffset + parentStart + parentLeadingTrim + parentText.length,
+        };
+        parents.push(parent);
+
+        let childStart = 0;
+        while (childStart < parentText.length) {
+          const childEnd = findChunkEnd(parentText, childStart, Math.min(childStart + childMaxChars, parentText.length), childStart + childMaxChars * 0.6);
+          const childRawText = parentText.slice(childStart, childEnd);
+          const childLeadingTrim = childRawText.length - childRawText.trimStart().length;
+          const childText = childRawText.trim();
+          if (childText) {
+            children.push({
+              ...parent,
+              index: children.length,
+              text: childText,
+              parentIndex: parent.index,
+              charStart: parent.charStart + childStart + childLeadingTrim,
+              charEnd: parent.charStart + childStart + childLeadingTrim + childText.length,
+            });
+          }
+          if (childEnd >= parentText.length) break;
+          childStart = alignChunkStart(parentText, Math.max(childStart + 1, childEnd - childOverlapChars), childEnd);
+        }
       }
-      if (end >= text.length) break;
-      start = alignChunkStart(text, Math.max(start + 1, end - overlap), end);
+      if (parentEnd <= parentStart || parentEnd >= text.length) break;
+      parentStart = parentEnd;
     }
     globalOffset += text.length + 1;
   }
-  return chunks;
+  return { parents, children };
 }
 
-function findChunkEnd(text: string, start: number, targetEnd: number, minimumEnd: number) {
-  if (targetEnd >= text.length) return text.length;
+function findChunkEnd(text: string, start: number, targetEnd: number, minimumEnd: number, hardEnd = text.length) {
+  if (targetEnd >= hardEnd) return hardEnd;
   const paragraph = text.lastIndexOf("\n\n", targetEnd);
-  if (paragraph >= minimumEnd) return paragraph + 2;
+  if (paragraph >= minimumEnd && paragraph + 2 <= hardEnd) return paragraph + 2;
   const line = text.lastIndexOf("\n", targetEnd);
-  if (line >= minimumEnd) return line + 1;
+  if (line >= minimumEnd && line + 1 <= hardEnd) return line + 1;
   const prefix = text.slice(start, targetEnd);
   const sentenceMatches = [...prefix.matchAll(/[.!?][\"'”’)]?\s+/g)];
   const sentence = sentenceMatches.at(-1);
@@ -131,7 +173,7 @@ function findChunkEnd(text: string, start: number, targetEnd: number, minimumEnd
   const word = text.lastIndexOf(" ", targetEnd);
   if (word >= minimumEnd) return word;
   const nextWordEnd = text.indexOf(" ", targetEnd);
-  return nextWordEnd >= 0 ? nextWordEnd : text.length;
+  return nextWordEnd >= 0 && nextWordEnd < hardEnd ? nextWordEnd : hardEnd;
 }
 
 function alignChunkStart(text: string, target: number, previousEnd: number) {

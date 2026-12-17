@@ -5,6 +5,7 @@ import { chunkPages, cleanExtractedPages, getFileType, MAX_UPLOAD_BYTES, safeDis
 import { getDatabase } from "@/lib/mongodb";
 import type { Document as MongoDocument } from "mongodb";
 import { connection } from "next/server";
+import { deleteQdrantDocument, indexDocumentChunks, vectorServicesConfigured } from "@/lib/vector-index";
 interface AppDbDocument extends MongoDocument { _id: string }
 const MAX_BATCH_BYTES = 100 * 1024 * 1024;
 const MAX_MULTIPART_BODY_BYTES = MAX_BATCH_BYTES + 1024 * 1024;
@@ -90,12 +91,15 @@ async function ingestOne(item: File, ownerId: string) {
   const documentId = randomUUID();
   let absolutePath: string | undefined;
   let database: Awaited<ReturnType<typeof getDatabase>> | undefined;
+  let indexMayExist = false;
   const now = new Date();
   try {
     const sourcePages = await verifyAndExtract(bytes, type.extension);
     const cleaned = cleanExtractedPages(sourcePages);
     const extractedPages = cleaned.pages.filter((page) => page.text.length > 0);
-    const chunks = chunkPages(extractedPages);
+    const chunked = chunkPages(extractedPages);
+    const parents = chunked.parents;
+    const chunks = chunked.children;
     const stored = await storeOriginal(ownerId, documentId, filename, bytes);
     absolutePath = stored.absolutePath;
     database = await getDatabase();
@@ -103,19 +107,34 @@ async function ingestOne(item: File, ownerId: string) {
       _id: documentId, ownerId, collectionId: "default", originalName: filename,
       mediaType: type.mediaType, extension: type.extension, byteSize: bytes.length,
       checksumSha256: createHash("sha256").update(bytes).digest("hex"), objectKey: stored.objectKey,
-      status: "READY", stage: "COMPLETED", extractedCharacterCount: cleaned.metrics.cleanedCharacters,
-      processing: { ...cleaned.metrics, sourcePageCount: sourcePages.length, retainedPageCount: extractedPages.length, chunkSizeCharacters: 3200, overlapCharacters: 480, chunkerVersion: "boundary-aligned-3200-480-v3" },
-      pageCount: type.extension === "pdf" ? sourcePages.length : null, chunkCount: chunks.length,
+      status: "READY", stage: "COMPLETED", indexStatus: "PENDING", extractedCharacterCount: cleaned.metrics.cleanedCharacters,
+      processing: { ...cleaned.metrics, sourcePageCount: sourcePages.length, retainedPageCount: extractedPages.length, parentChunkSizeCharacters: 3200, childChunkSizeCharacters: 1200, childOverlapCharacters: 160, chunkerVersion: "structure-aware-parent-child-3200-1200-160-v1" },
+      pageCount: type.extension === "pdf" ? sourcePages.length : null, parentChunkCount: parents.length, chunkCount: chunks.length,
       parserVersion: type.extension === "pdf" ? "pdf-parse" : type.extension === "docx" ? "mammoth" : "plain-text-v1",
-      chunkerVersion: "boundary-aligned-3200-480-v3", failure: null, createdAt: now, updatedAt: now, indexedAt: null,
+      chunkerVersion: "structure-aware-parent-child-3200-1200-160-v1", failure: null, createdAt: now, updatedAt: now, indexedAt: null,
     };
     await database.collection<AppDbDocument>("documents").insertOne(doc);
-    if (chunks.length) await database.collection<AppDbDocument>("document_chunks").insertMany(chunks.map((chunk) => ({ ...chunk, _id: `${documentId}:${chunk.index}`, documentId, ownerId, createdAt: now })));
-    return { id: documentId, fileName: filename, extension: type.extension, byteSize: bytes.length, status: "READY", chunkCount: chunks.length, pageCount: doc.pageCount, createdAt: now.toISOString() };
+    if (parents.length) await database.collection<AppDbDocument>("document_parent_chunks").insertMany(parents.map((parent) => ({ ...parent, _id: `${documentId}:parent:${parent.index}`, documentId, ownerId, createdAt: now })));
+    if (chunks.length) await database.collection<AppDbDocument>("document_chunks").insertMany(chunks.map((chunk) => ({ ...chunk, _id: `${documentId}:${chunk.index}`, parentId: `${documentId}:parent:${chunk.parentIndex}`, documentId, ownerId, createdAt: now })));
+    let indexStatus = "PENDING";
+    if (vectorServicesConfigured()) {
+      indexMayExist = true;
+      const claim = await database.collection<AppDbDocument>("documents").updateOne({ _id: documentId, ownerId, status: "READY" }, { $set: { indexStatus: "INDEXING", updatedAt: new Date() } });
+      if (claim.modifiedCount !== 1) throw new Error("DOCUMENT_STATE_CHANGED");
+      try {
+        const indexed = await indexDocumentChunks(database, { _id: documentId, ownerId, collectionId: "default" });
+        indexStatus = indexed.status;
+      } catch { indexStatus = "FAILED"; }
+      const completed = await database.collection<AppDbDocument>("documents").updateOne({ _id: documentId, ownerId, status: "READY", indexStatus: "INDEXING" }, { $set: { indexStatus, indexedAt: indexStatus === "READY" ? new Date() : null, updatedAt: new Date() } });
+      if (completed.modifiedCount !== 1) throw new Error("DOCUMENT_STATE_CHANGED");
+    }
+    return { id: documentId, fileName: filename, extension: type.extension, byteSize: bytes.length, status: "READY", indexStatus, parentChunkCount: parents.length, chunkCount: chunks.length, pageCount: doc.pageCount, createdAt: now.toISOString() };
   } catch (error) {
+    if (indexMayExist) await deleteQdrantDocument(documentId, ownerId).catch(() => undefined);
     if (database) {
       await Promise.all([
         database.collection("document_chunks").deleteMany({ documentId, ownerId }),
+        database.collection("document_parent_chunks").deleteMany({ documentId, ownerId }),
         database.collection<AppDbDocument>("documents").deleteOne({ _id: documentId, ownerId }),
       ]).catch(() => undefined);
     }
