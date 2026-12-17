@@ -8,6 +8,7 @@ export function DocumentUploader() {
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+  const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const files = Array.from(input.current?.files ?? []);
@@ -32,9 +33,15 @@ export function DocumentUploader() {
     finally { setBusy(false); }
   }
   return <form className="upload-form" onSubmit={upload}>
-    <input ref={input} type="file" multiple accept=".pdf,.docx,.md,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain" aria-label="Select multiple PDF, DOCX, Markdown, or text files" />
+    <input ref={input} type="file" multiple accept=".pdf,.docx,.md,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain" aria-label="Select multiple PDF, DOCX, Markdown, or text files" onChange={(event) => { setSelectedFiles(Array.from(event.target.files ?? [])); setMessage(""); }} />
     <button className="button primary" disabled={busy} type="submit">{busy ? "Processing…" : "＋ Add document"}</button>
     <span className="upload-hint">PDF, DOCX, MD, or TXT · up to 10 files · 20 MiB each · 100 MiB total</span>
+    {busy && <div className="upload-progress" role="status" aria-live="polite">
+      <div className="upload-progress-heading"><strong>Preparing your documents</strong><span>{selectedFiles.length} file{selectedFiles.length === 1 ? "" : "s"}</span></div>
+      <div className="progress-track" role="progressbar" aria-label="Upload and document processing" aria-valuetext="Upload and processing in progress"><span /></div>
+      <p>Uploading, extracting text, and preparing traceable passages. This can take a moment.</p>
+      <div className="upload-skeleton-list">{selectedFiles.map((file) => <div className="upload-skeleton-row" key={`${file.name}-${file.size}`}><span className="skeleton-file"/><span className="skeleton-copy"><i/><i/></span><span className="skeleton-status"/></div>)}</div>
+    </div>}
     {message && <p className="upload-message" role="status">{message}</p>}
   </form>;
 }

@@ -7,6 +7,13 @@
 
 ## Product updates
 
+### 2026-12-17 — Document deletion and upload progress state
+
+- Added owner-scoped, retryable document deletion for local originals and extracted chunk records; documents in `DELETING` are hidden from the workspace while cleanup runs.
+- Added inline delete confirmation in the document list and preview.
+- Added an accessible indeterminate progress bar and per-file skeleton rows during upload and synchronous extraction. It communicates work without inventing a percent complete.
+- Deletion will also need Qdrant point cleanup once vector indexing is implemented.
+
 ### 2026-12-17 — Preserve PDF page locations and chunk word boundaries
 
 - Replaced form-feed inference with `pdf-parse`'s per-page render callback, retaining actual page text and page number, including blank pages.

@@ -137,6 +137,7 @@ If the server proxies upload, it may instead accept multipart bytes and return t
 
 - `POST /api/v1/documents` accepts multipart field `file` for PDF, DOCX, Markdown, and UTF-8 TXT files up to 20 MiB. It requires a Better Auth session, extracts text synchronously, stores the original under ignored private `.local-storage/`, and persists the document plus traceable chunks in MongoDB. Response is `201` with a ready document summary.
 - `GET /api/v1/documents` lists the caller's latest 100 documents and omits private storage keys.
+- `DELETE /api/v1/documents/:id` marks an owned document `DELETING`, then removes its local source file, chunks, and MongoDB document record. Cleanup is idempotent and can be retried after a partial failure.
 - The upload endpoint accepts repeated multipart `files` fields (up to 10 files, 20 MiB each, 100 MiB batch total) and returns one success/error result per file; partial success uses HTTP `207`. It caps the request stream at 101 MiB (including multipart overhead) before parsing form data, even when `Content-Length` is absent.
 - This local implementation uses an implicit `default` collection and synchronous processing. A durable job worker, collection CRUD, direct R2 uploads, idempotency keys, embeddings, and Qdrant indexing remain unimplemented.
 - Each stored document records a cleaning version and bounded processing metrics (source/cleaned character counts, blank/retained pages, chunk size/overlap and chunker version). Owner-scoped document preview displays cleaned chunks before embedding.
