@@ -135,15 +135,25 @@ These are proposed starting choices to make the project concrete. Confirm compat
 | Authentication | Better Auth with email and password | Use its MongoDB adapter; confirm account recovery and session configuration in system design. |
 | Primary database | MongoDB | Store users, collections, document records, ingestion state, and query metadata. |
 | Retrieval database | Qdrant | Store chunk representations and perform dense and sparse retrieval; combine ranked results with RRF. Validate sparse retrieval quality against the evaluation set. |
-| Original files | Local private storage in development; Cloudflare R2 candidate for hosting | Keep uploads outside MongoDB; R2's S3-compatible API is a candidate to keep integration portable. |
+| Original files | Local private storage in development; Cloudflare R2 for hosting | Keep uploads outside MongoDB; use R2's S3-compatible API through a storage adapter. |
 | Ingestion jobs | MongoDB-backed durable job records with a separate worker | Run a worker process locally and as a separate hosted worker; web requests enqueue work and return. Reassess the queue if measured load requires it. |
-| AI services | Configurable embedding and answer-generation providers | Choose specific models after comparing quality, cost, latency, and local development needs. |
+| AI services | OpenAI model lineup below as the initial candidate | Model IDs and token prices are user-supplied estimates; verify current availability and pricing before implementation. Keep providers configurable. |
+
+### Initial model and cost assumptions
+
+The following values were supplied for planning and are quoted per 1 million tokens. Treat them as estimates until checked against current provider pricing and account terms.
+
+| Role | Model | Input cost | Output cost | Notes |
+| --- | --- | ---: | ---: | --- |
+| Embeddings | `text-embedding-3-small` | $0.02 standard; $0.01 Batch | — | Per 1M input tokens. |
+| Primary generator | `gpt-6-luna` | $0.10 standard; $0.01 cached | $0.50 | Cached rate is recorded as cached input, based on the supplied pricing notation. |
+| Fallback / heavy generator | `gpt-6.1-terra` | $1.00 standard; $0.05 cached | $5.00 | Cached rate is recorded as cached input, based on the supplied pricing notation. |
 
 ## 11. Open decisions
 
 - Whether public self-registration is enabled for the hosted release.
-- File storage and job queue/worker choices.
-- Embedding and answer-generation providers/models, selected with cost, quality, and local development constraints in mind.
+- Job queue/worker choices.
+- Verify current availability and pricing for the proposed embedding and generator models; compare quality, latency, and local development constraints before locking them in.
 - File size, per-user storage, and collection limits for V1.
 - Whether scanned PDFs receive OCR in V1 or are reported as unsupported.
 - Whether users can select a subset of documents per query in addition to searching a whole collection.

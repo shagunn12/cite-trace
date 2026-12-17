@@ -1,18 +1,50 @@
 # CiteTrace — Product Status
 
-**Current stage:** Product and technical design drafts prepared; application implementation has not started.  
-**Next milestone:** Review and settle the initial product/API/architecture decisions, then build a small local end-to-end RAG slice.  
+**Current stage:** Local UI foundation and Better Auth/MongoDB integration implemented; ingestion and RAG are not started.  
+**Next milestone:** Configure MongoDB locally, verify signup/sign-in/logout, then build the first document ingestion slice.  
 **Deployment target:** Vercel after local validation.  
 **Last updated:** 2026-12-16
 
 ## Product updates
+
+### 2026-12-17 — Better Auth Sentinel protection registered
+
+- Registered Better Auth Infra's `sentinel()` server plugin with credential-stuffing challenges after 3 failed attempts and blocks after 5; the `sentinelClient` remains enabled in the browser.
+- Kept the `dash()` server plugin for the Infra dashboard.
+- Added `BETTER_AUTH_API_KEY` to the environment template and documented that the generated Infra key belongs in local/deployment secrets.
+- `npm run lint` and `npm run build` pass. Build output warns that `BETTER_AUTH_API_KEY` is missing, so Sentinel checks can fail open and Infra connectivity is not verified.
+- The Better Auth dashboard project is still in onboarding. Connection verification requires a publicly reachable app URL; no deployment URL or temporary tunnel is configured yet. The generated key has not been added to `.env.local`.
+
+### 2026-12-16 — Better Auth and MongoDB sign-in flow implemented
+
+- Added Better Auth email/password signup and sign-in, protected workspace routes, session-aware account display, and sign-out.
+- Added `.env.example` and local setup instructions. The sign-in screen explains when environment configuration or MongoDB availability is missing.
+- MongoDB connection and real account creation have not been verified because no local MongoDB service or project environment values are configured.
+- Email verification and password recovery are not enabled; they require an email delivery provider.
+- `npm run lint` and `npm run build` pass. Live signup, sign-in, and logout remain unverified until MongoDB is configured.
+
+### 2026-12-16 — Stitch design applied to local interface
+
+- Retrieved the CiteTrace Stitch project screens and applied the research workspace, answer/evidence, document detail, and sign-in visual direction to the Next.js app.
+- Replaced the placeholder “C” badge with the layered document-and-CiteTrace mark from Stitch, shared across app navigation and sign-in.
+- Removed Institutional SSO and ORCID options from the sign-in design at the user's request; the screen now shows email/password only.
+- Added shared navigation, responsive styling, citation/evidence presentation, document status rows, and a root redirect to the research workspace. Example papers and answer content are explicitly labeled as sample UI; controls are presentation-only.
+- `npm run lint` and `npm run build` passed. The local browser showed the workspace, answer/evidence, document, and sign-in routes. Authentication, uploads, document parsing, persistence, and live RAG behavior remain unimplemented.
+
+### 2026-12-16 — Local Next.js foundation scaffolded
+
+- Added the Next.js 16 App Router application with TypeScript, ESLint, npm scripts, a CiteTrace starter screen, and local setup instructions.
+- Kept the root documentation and `docs/` directory; no authentication, database connection, R2 bucket, upload flow, worker, or RAG behavior is implemented yet.
+- `npm install` completed with zero reported vulnerabilities. Initial lint/build checks found a navigation lint issue and a build-time Google Fonts network dependency; both were corrected before final verification.
 
 ### 2026-12-16 — Initial product and technical design drafts prepared
 
 - Drafted the CiteTrace product requirements, system architecture, MongoDB/Qdrant database design, and HTTP API design.
 - Recorded V1 direction: multi-user document research assistant for PDF, DOCX, Markdown, and text files; questions over one or multiple documents; Better Auth; MongoDB for application records; Qdrant for dense/sparse retrieval with RRF; local development first and Vercel as the hosting target.
 - Set initial infrastructure candidates: local private file storage behind an adapter, Cloudflare R2 for hosted object storage, and MongoDB-backed durable jobs claimed by a separate worker. These are design defaults, not provisioned services.
-- Image and video ingestion remain future scope. Specific AI providers/models, size limits, and quality targets remain undecided.
+- User selected Cloudflare R2 for hosted object storage; local development will use the same storage interface with private local storage. No R2 bucket or credentials have been configured.
+- Added the user-supplied embedding and generator model/cost estimates to the PRD as initial assumptions. Current model availability and pricing still need verification before implementation.
+- Image and video ingestion remain future scope. Size limits and quality targets remain undecided.
 - These documents are design drafts only. No application features, database collections, Qdrant indexes, storage buckets, or API endpoints have been implemented or verified.
 
 ## Completion overview
@@ -23,7 +55,8 @@
 | System design architecture | Draft | [SYSTEM_DESIGN_ARCHITECTURE.md](SYSTEM_DESIGN_ARCHITECTURE.md); providers and deployment details remain to be settled. |
 | Database design | Draft | [DATABASE_DESIGN.md](DATABASE_DESIGN.md); no schema or indexes provisioned. |
 | API design | Draft | [API_DESIGN.md](API_DESIGN.md); no endpoints implemented. |
-| Local application scaffold | Not started | No app code exists yet. |
+| Local application foundation | Implemented | Next.js app with Stitch-inspired workspace, answer/evidence, document detail, and email/password authentication UI. |
+| Authentication | Implemented; DB verification pending | Better Auth email/password, protected routes, session display, and sign-out. Requires configured MongoDB. |
 | RAG ingestion and retrieval | Not started | No parser, embeddings, Qdrant collection, RRF query, or answer generation implemented. |
 | Evaluation dataset and harness | Not started | Quality targets and baseline remain open. |
 | Hosted deployment | Not started | Vercel is the target; hosting path not yet verified. |
@@ -33,9 +66,9 @@
 | Priority | Work item | Status |
 | --- | --- | --- |
 | P0 | Review PRD scope and settle signup, collections, file limits, OCR, and query-history behavior. | Planned |
-| P0 | Choose object storage, ingestion queue/worker, embedding/sparse encoder, and answer model. | Planned |
+| P0 | Configure storage adapter for local files and Cloudflare R2; select ingestion worker hosting and sparse encoder; verify proposed embedding/generator models and pricing. | Planned |
 | P0 | Define local environment and app skeleton with server-only configuration. | Planned |
-| P1 | Implement Better Auth and owner-scoped MongoDB collections/documents. | Planned |
+| P1 | Verify Better Auth against configured MongoDB; implement owner-scoped application collections/documents. | In progress |
 | P1 | Implement private upload, asynchronous ingestion, parsing, chunking, and status/retry flow. | Planned |
 | P1 | Index dense and sparse chunk representations in Qdrant; measure dense, sparse, and RRF retrieval. | Planned |
 | P1 | Implement evidence-grounded answers with validated citations and insufficient-evidence behavior. | Planned |

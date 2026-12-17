@@ -8,7 +8,7 @@
 
 This document describes the proposed architecture for CiteTrace V1: a multi-user retrieval-augmented generation (RAG) research assistant that ingests PDF, DOCX, Markdown, and plain-text files; answers questions over one or more documents; and cites the supporting passages.
 
-The application will run locally during development. Vercel is the web hosting target. The initial technology direction is Next.js and TypeScript, Better Auth, MongoDB, Qdrant, private object storage, and configurable AI providers. Use local private storage during development, with Cloudflare R2 as the current hosted object-storage candidate. Use durable MongoDB job records and a separate worker process initially; move to a dedicated queue if measured load requires it. Specific AI providers and limits remain subject to evaluation.
+The application will run locally during development. Vercel is the web hosting target. The initial technology direction is Next.js and TypeScript, Better Auth, MongoDB, Qdrant, Cloudflare R2 for hosted object storage, and configurable AI providers. Use local private storage during development behind the same storage adapter. Use durable MongoDB job records and a separate worker process initially; move to a dedicated queue if measured load requires it. Specific AI providers and limits remain subject to evaluation.
 
 ## 2. Architecture principles
 
@@ -140,7 +140,7 @@ Keep original uploads in private object storage. Use random, non-guessable objec
 ### Hosted target
 
 - Deploy the web application to Vercel.
-- Use managed MongoDB, managed Qdrant, and private object storage with separate production credentials. Cloudflare R2 is the initial object-storage candidate because it exposes an S3-compatible API.
+- Use managed MongoDB, managed Qdrant, and a private Cloudflare R2 bucket with separate production credentials. Use its S3-compatible API through the storage adapter.
 - Run ingestion on a separate durable worker suited to long-running jobs. Vercel request handlers enqueue MongoDB-backed jobs and return; do not rely on a web request remaining open during parsing or embedding.
 - Start with atomic MongoDB job claims, leases, retries, idempotency, and bounded concurrency. Adopt a dedicated queue after measuring workload or if polling is operationally unsuitable.
 - Confirm region placement, network access, timeouts, request/body limits, and provider data handling before launch.
@@ -177,7 +177,7 @@ Provide operational commands or scripts to requeue failed ingestion, rebuild a d
 ### To settle before implementation
 
 - Confirm Better Auth's MongoDB adapter and MongoDB topology/configuration for local and hosted environments.
-- Select file storage and an ingestion queue/worker host compatible with Vercel deployment.
+- Select an ingestion queue/worker host compatible with Vercel deployment; Cloudflare R2 is selected for hosted object storage.
 - Select parser libraries, handling rules, file limits, and OCR policy for scanned PDFs.
 - Select embedding, sparse encoder, and answer model providers based on cost, quality, latency, and evaluation.
 - Define MongoDB collections, indexes, Qdrant collection/vector schema, point ID strategy, and deletion/re-index migration plan in the database design.

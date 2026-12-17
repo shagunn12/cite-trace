@@ -8,7 +8,7 @@
 
 This document defines the proposed persistence model for CiteTrace V1. MongoDB is the system of record for authentication and application metadata. Qdrant is a derived search index for chunk vectors and payload. Private object storage holds uploaded source files and, if needed, intermediate extraction artifacts.
 
-This is a logical design, not an applied schema or migration. Collection names and fields are proposed. Confirm the exact Better Auth adapter schema, indexes, object storage provider, vector dimensions, sparse encoder format, and queue implementation before implementation.
+This is a logical design, not an applied schema or migration. Collection names and fields are proposed. Confirm the exact Better Auth adapter schema, indexes, R2 account/bucket configuration, vector dimensions, sparse encoder format, and queue implementation before implementation.
 
 ## 2. Storage responsibilities
 
@@ -337,7 +337,7 @@ Provide a reconciliation routine for stuck `UPLOADING`, expired `PROCESSING`, `D
 
 - Confirm exact Better Auth MongoDB collection/index requirements for the chosen version.
 - Decide default collection behavior and whether collection names must be unique per owner.
-- Cloudflare R2 is the hosted object-storage candidate; confirm account/region configuration and upload mechanism. Set maximum file size and retention/deletion rules before implementation.
+- Cloudflare R2 is selected for hosted object storage; configure the account, private bucket, and upload mechanism. Set maximum file size and retention/deletion rules before implementation.
 - Choose sparse encoder and confirm Qdrant sparse retrieval satisfies lexical needs.
 - Set dense vector dimensions, distance metric, payload text policy, and point ID scheme after model/encoder selection.
 - Decide whether query history is a V1 feature and what data it may persist.
