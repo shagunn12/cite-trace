@@ -27,7 +27,7 @@ export function DocumentActions({ documentId, fileName, compact = false }: { doc
   return <div className={`document-actions${compact ? " compact" : ""}`}>
     {!confirming ? <button className="button danger" type="button" onClick={() => setConfirming(true)}>Delete document</button> : <div className="delete-confirm" role="group" aria-label={`Confirm deletion of ${fileName}`}>
       <span>Delete this file and its extracted passages?</span>
-      <button className="button danger" type="button" disabled={busy} onClick={removeDocument}>{busy ? "Deleting…" : "Confirm delete"}</button>
+      <button className="button danger delete-submit-button" type="button" disabled={busy} onClick={removeDocument} aria-label={busy ? "Deleting document" : undefined} aria-busy={busy}>{busy ? <><span className="shimmer-block button-loading-shimmer" aria-hidden="true" /><span className="sr-only">Deleting document</span></> : "Confirm delete"}</button>
       <button className="button secondary" type="button" disabled={busy} onClick={() => setConfirming(false)}>Cancel</button>
     </div>}
     {error && <p className="delete-error" role="alert">{error}</p>}

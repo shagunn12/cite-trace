@@ -13,7 +13,7 @@ export function DocumentUploader() {
     event.preventDefault();
     const files = Array.from(input.current?.files ?? []);
     if (!files.length) { setMessage("Choose one or more files first."); return; }
-    setBusy(true); setMessage(`Uploading ${files.length} file${files.length === 1 ? "" : "s"}…`);
+    setBusy(true); setMessage("");
     const data = new FormData(); files.forEach((file) => data.append("files", file));
     try {
       const response = await fetch("/api/v1/documents", { method: "POST", body: data });
@@ -34,12 +34,10 @@ export function DocumentUploader() {
   }
   return <form className="upload-form" onSubmit={upload}>
     <input ref={input} type="file" multiple accept=".pdf,.docx,.md,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain" aria-label="Select multiple PDF, DOCX, Markdown, or text files" onChange={(event) => { setSelectedFiles(Array.from(event.target.files ?? [])); setMessage(""); }} />
-    <button className="button primary" disabled={busy} type="submit">{busy ? "Processing…" : "＋ Add document"}</button>
+    <button className="button primary upload-submit-button" disabled={busy} type="submit" aria-label={busy ? "Processing selected documents" : undefined} aria-busy={busy}>{busy ? <><span className="shimmer-block button-loading-shimmer" aria-hidden="true" /><span className="sr-only">Processing selected documents</span></> : "＋ Add document"}</button>
     <span className="upload-hint">PDF, DOCX, MD, or TXT · up to 10 files · 20 MiB each · 100 MiB total</span>
-    {busy && <div className="upload-progress" role="status" aria-live="polite">
-      <div className="upload-progress-heading"><strong>Preparing your documents</strong><span>{selectedFiles.length} file{selectedFiles.length === 1 ? "" : "s"}</span></div>
+    {busy && <div className="upload-progress" role="status" aria-label={`Processing ${selectedFiles.length} selected document${selectedFiles.length === 1 ? "" : "s"}`} aria-busy="true">
       <div className="progress-track" role="progressbar" aria-label="Upload and document processing" aria-valuetext="Upload and processing in progress"><span /></div>
-      <p>Uploading, extracting text, and preparing traceable passages. This can take a moment.</p>
       <div className="upload-skeleton-list">{selectedFiles.map((file) => <div className="upload-skeleton-row" key={`${file.name}-${file.size}`}><span className="skeleton-file"/><span className="skeleton-copy"><i/><i/></span><span className="skeleton-status"/></div>)}</div>
     </div>}
     {message && <p className="upload-message" role="status">{message}</p>}

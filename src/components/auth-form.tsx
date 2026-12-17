@@ -50,7 +50,9 @@ export function AuthForm({ disabled = false }: AuthFormProps) {
       <label>Password<span className="password-field"><input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} autoComplete={mode === "sign-in" ? "current-password" : "new-password"} placeholder={mode === "sign-in" ? "Enter your password" : "At least 12 characters"} minLength={12} maxLength={128} required disabled={disabled || pending} /><button type="button" className="password-toggle" onClick={() => setShowPassword((visible) => !visible)} aria-label={showPassword ? "Hide password" : "Show password"} aria-pressed={showPassword} disabled={disabled || pending}>{showPassword ? "Hide" : "Show"}</button></span></label>
       {mode === "sign-in" && <a href="#forgot-password" className="forgot" aria-disabled="true" title="Password recovery will be added with email delivery">Forgot password?</a>}
       {error && <p className="auth-error" role="alert">{error}</p>}
-      <button className="button primary" type="submit" disabled={disabled || pending}>{pending ? "Please wait…" : mode === "sign-in" ? "Sign in" : "Create account"}</button>
+      <button className="button primary auth-submit-button" type="submit" disabled={disabled || pending} aria-label={pending ? mode === "sign-in" ? "Signing in" : "Creating account" : undefined} aria-busy={pending}>
+        {pending ? <><span className="shimmer-block button-loading-shimmer" aria-hidden="true" /><span className="sr-only">{mode === "sign-in" ? "Signing in" : "Creating account"}</span></> : mode === "sign-in" ? "Sign in" : "Create account"}
+      </button>
     </form>
   </>;
 }

@@ -37,7 +37,12 @@ export const authConfigurationReady = Boolean(
   mongoUri && authSecret && authSecret.length >= 32,
 );
 
-const mongoClient = new MongoClient(mongoUri ?? "mongodb://127.0.0.1:27017");
+const mongoClient = new MongoClient(mongoUri ?? "mongodb://127.0.0.1:27017", {
+  connectTimeoutMS: 5_000,
+  serverSelectionTimeoutMS: 5_000,
+  socketTimeoutMS: 5_000,
+  waitQueueTimeoutMS: 5_000,
+});
 const database = mongoClient.db(mongoDatabase);
 
 export const auth = betterAuth({

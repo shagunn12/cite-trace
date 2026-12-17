@@ -18,6 +18,6 @@ export function AccountMenu() {
   return <div className="profile">
     <span className="avatar">{initials}</span>
     <span className="profile-copy"><b>{name}</b><small>{session?.user.email}</small></span>
-    <button className="logout-button" type="button" onClick={logout} disabled={pending} aria-label="Sign out" title="Sign out">{pending ? "…" : "↪"}</button>
+    <button className={`logout-button${pending ? " logout-pending" : ""}`} type="button" onClick={logout} disabled={pending} aria-label={pending ? "Signing out" : "Sign out"} aria-busy={pending} title="Sign out">{pending ? <span className="shimmer-block logout-shimmer" aria-hidden="true" /> : "↪"}</button>
   </div>;
 }
