@@ -20,7 +20,7 @@ Open [http://localhost:3000](http://localhost:3000) and create an account. Uploa
 
 For deployment, set `BETTER_AUTH_URL` and `NEXT_PUBLIC_APP_URL` to the canonical HTTPS URL of the deployed app. Better Auth derives its trusted origins from those values and also includes Vercel's production/preview host variables. If the app uses additional domains, list them in `BETTER_AUTH_TRUSTED_ORIGINS` as comma-separated origins.
 
-The optional Better Auth Infra dashboard integration uses `BETTER_AUTH_API_KEY`. Keep the project key in `.env.local` and deployment secrets; never commit it. The server installs the `dash` plugin and the browser client installs the Sentinel client plugin.
+Authentication uses Better Auth email/password with MongoDB-backed sessions. The optional Better Auth Infrastructure integration is not enabled, so local sign-in does not require an Infrastructure API key.
 
 ## Project documents
 

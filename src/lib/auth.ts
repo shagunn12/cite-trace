@@ -1,5 +1,4 @@
 import { mongodbAdapter } from "@better-auth/mongo-adapter";
-import { dash, sentinel } from "@better-auth/infra";
 import { betterAuth } from "better-auth";
 import { MongoClient } from "mongodb";
 
@@ -50,18 +49,6 @@ export const auth = betterAuth({
   baseURL: appBaseUrl,
   secret: authSecret ?? "local-development-secret-set-better-auth-secret",
   database: mongodbAdapter(database),
-  plugins: process.env.BETTER_AUTH_API_KEY ? [
-    dash({ apiKey: process.env.BETTER_AUTH_API_KEY }),
-    sentinel({
-      apiKey: process.env.BETTER_AUTH_API_KEY,
-      security: {
-        credentialStuffing: {
-          enabled: true,
-          thresholds: { challenge: 3, block: 5 },
-        },
-      },
-    }),
-  ] : [],
   emailAndPassword: {
     enabled: true,
     minPasswordLength: 12,

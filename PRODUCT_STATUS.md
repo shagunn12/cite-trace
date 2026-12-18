@@ -3,9 +3,15 @@
 **Current stage:** Local UI, authentication, upload, cleaning, hierarchical chunking, preview, and dense embedding/Qdrant retrieval paths implemented. MongoDB ping and OpenAI API checks pass; Qdrant is reachable but the collection has not been created. End-to-end indexing and search are not yet verified.
 **Next milestone:** Upload a sample document, let indexing create the Qdrant collection, verify evidence search, and evaluate chunk sizes against representative questions; then add answer generation with validated citations.
 **Deployment target:** Vercel after local validation.  
-**Last updated:** 2026-12-17
+**Last updated:** 2026-12-18
 
 ## Product updates
+
+### 2026-12-18 — Keep core authentication; remove Better Auth Infrastructure
+
+- Kept Better Auth email/password authentication and MongoDB-backed sessions for account and document access.
+- Removed the optional Dash and Sentinel integrations because their Infrastructure API key was rejected and these services are not required for RAG.
+- Removed the Sentinel browser client, the unused Infrastructure dependency, and its environment setup instructions.
 
 ### 2026-12-17 — Dense embeddings and evidence retrieval foundation
 
