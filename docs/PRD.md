@@ -137,7 +137,7 @@ These are proposed starting choices to make the project concrete. Confirm compat
 | Retrieval database | Qdrant | Store chunk representations and perform dense and sparse retrieval; combine ranked results with RRF. Validate sparse retrieval quality against the evaluation set. |
 | Original files | Local private storage in development; Cloudflare R2 for hosting | Keep uploads outside MongoDB; use R2's S3-compatible API through a storage adapter. |
 | Ingestion jobs | MongoDB-backed durable job records with a separate worker | Run a worker process locally and as a separate hosted worker; web requests enqueue work and return. Reassess the queue if measured load requires it. |
-| AI services | Cloudflare Workers AI `@cf/baai/bge-m3` for embeddings; Groq `openai/gpt-oss-120b` for planned answer generation | Quotas and access depend on current provider terms and account limits. Keep providers configurable and do not promise a fixed free-use period. |
+| AI services | Cloudflare Workers AI `@cf/baai/bge-m3` for embeddings; Groq `openai/gpt-oss-120b` for evidence-grounded answer generation | Quotas and access depend on current provider terms and account limits. Keep providers configurable and do not promise a fixed free-use period. |
 
 ### Initial ingestion defaults
 
@@ -153,7 +153,7 @@ These are proposed starting choices to make the project concrete. Confirm compat
 | Role | Provider and model | V1 status |
 | --- | --- | --- |
 | Embeddings | Cloudflare Workers AI `@cf/baai/bge-m3` (1,024-dimensional dense vectors) | Used by current indexing and dense search. |
-| Answer generation | Groq `openai/gpt-oss-120b` | Selected for the upcoming grounded-answer feature; not yet called by the app. |
+| Answer generation | Groq `openai/gpt-oss-120b` | Used by the search route to generate answers from retrieved evidence and return source citation references. |
 
 Free-tier quotas can change, vary by account, and are not a guarantee of one or two weeks of daily use. Check current account limits before relying on the free allocation. Retrieval remains dense-only until sparse retrieval and RRF are implemented and evaluated.
 

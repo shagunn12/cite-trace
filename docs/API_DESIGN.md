@@ -139,11 +139,44 @@ If the server proxies upload, it may instead accept multipart bytes and return t
 - `GET /api/v1/documents` lists the caller's latest 100 documents and omits private storage keys.
 - `DELETE /api/v1/documents/:id` marks an owned document `DELETING`, then removes its local source file, chunks, and MongoDB document record. Cleanup is idempotent and can be retried after a partial failure.
 - The upload endpoint accepts up to 10 files per request (20 MiB each, 100 MiB batch total). It caps the request stream at 101 MiB (including multipart overhead) before parsing form data, even when `Content-Length` is absent. After validation, it returns HTTP `200` with an `application/x-ndjson` stream containing per-file stage events (`extracting`, `cleaning`, `chunking`, `saving`, `indexing`), per-file results, and a final completion event. Validation failures before streaming use the standard JSON error shape and HTTP error status; per-file processing failures are included in the stream.
-- This local implementation uses an implicit `default` collection and synchronous processing. It stores larger context units in `document_parent_chunks` and smaller child passages in `document_chunks`. If `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `QDRANT_URL` are configured, upload automatically embeds child passages with Cloudflare Workers AI `@cf/baai/bge-m3` and indexes the 1,024-dimensional vectors in Qdrant; otherwise the document remains `indexStatus: PENDING`. Embedding/index failures are reported as `FAILED` without discarding the original or cleaned text. Search only includes documents indexed with the current embedding model and collection; older vectors are marked for reindexing. Groq GPT-OSS 120B is selected for future answer generation but is not called by the current API. The UI keeps search disabled until at least one current-model document has `indexStatus: READY`.
+- This local implementation uses an implicit `default` collection and synchronous processing. It stores larger context units in `document_parent_chunks` and smaller child passages in `document_chunks`. If `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `QDRANT_URL` are configured, upload automatically embeds child passages with Cloudflare Workers AI `@cf/baai/bge-m3` and indexes the 1,024-dimensional vectors in Qdrant; otherwise the document remains `indexStatus: PENDING`. Embedding/index failures are reported as `FAILED` without discarding the original or cleaned text. Search only includes documents indexed with the current embedding model and collection; older vectors are marked for reindexing. The UI keeps search disabled until at least one current-model document has `indexStatus: READY`.
 - `POST /api/v1/documents/:id/index` retries indexing for an owned, ready document. `INDEXING` is claimed conditionally so concurrent retries do not duplicate active work.
-- `POST /api/v1/search` embeds the question and returns up to eight dense-retrieval child passages from owner-owned, `READY` indexed documents, with matching parent context from MongoDB. It accepts `{ "question": "...", "documentIds": ["..."] }`; `documentIds` is optional and narrows scope. Results include source document, child passage, page, heading, and parent context metadata, but no answer generation or similarity-as-confidence.
+- `POST /api/v1/search` accepts `{ "question": "...", "documentIds": ["..."] }`; `documentIds` is optional and narrows scope to an owner-verified subset. It embeds the question and retrieves up to eight child passages from owner-owned, `READY` indexed documents, with matching parent context from MongoDB. The server sends those passages and bounded parent context to Groq `openai/gpt-oss-120b`, requesting a concise answer and a separate structured list of supporting result ranks. Citation ranks must point to returned results; the UI links them to their source passages and keeps the full retrieved-passage list collapsed by default. If Groq returns no citation ranks, the answer remains visible with a source warning. If no passages match, the endpoint returns an insufficient-evidence answer without calling Groq. If answer generation is unconfigured or fails, it returns the evidence with `answer: null` and a safe `answerError`, so retrieval remains usable. The response does not treat vector similarity as confidence.
+
+Successful local response shape:
+
+```json
+{
+  "data": {
+    "mode": "dense_vector",
+    "answer": {
+      "text": "GPS estimates the tracker's location from satellite signals.",
+      "insufficientEvidence": false,
+      "citations": [1]
+    },
+    "answerError": null,
+    "results": [
+      {
+        "rank": 1,
+        "document": { "id": "doc_...", "fileName": "tracker-notes.pdf", "extension": "pdf" },
+        "passage": {
+          "chunkId": "chunk_...",
+          "chunkIndex": 4,
+          "pageStart": 2,
+          "pageEnd": 2,
+          "headingPath": ["GPS"],
+          "text": "GPS estimates the tracker's location from satellite signals."
+        },
+        "context": { "text": "Parent passage context..." }
+      }
+    ]
+  }
+}
+```
+
+When generation fails, `answer` is `null` and `answerError` contains a safe `{ "code", "message" }` pair; the same response still includes `results`.
 - Document deletion removes indexed Qdrant points before MongoDB child/parent chunks and private local file cleanup. Stale vector points from failed indexing are excluded because search derives the permitted document IDs from MongoDB.
-- Sparse retrieval, RRF, answer generation, citation validation, durable ingestion jobs, collection CRUD, direct R2 uploads, and idempotency keys remain unimplemented.
+- Sparse retrieval, RRF, entailment-level citation verification, durable ingestion jobs, collection CRUD, direct R2 uploads, and idempotency keys remain unimplemented.
 - Each stored document records a cleaning version and bounded processing metrics (source/cleaned character counts, blank/retained pages, parent/child size targets, overlap, and chunker version). Owner-scoped document preview displays child passages and their context-unit relationship before embedding.
 - PDF extraction uses the parser's per-page callback; every parent and child retains its source page. Chunk boundaries prefer Markdown heading/section, paragraph, line, sentence, and word boundaries, and child overlap starts are aligned to word boundaries. Current sizes are character-based starting settings, not final token-tuned values.
 - PDFs without selectable text return `422 NO_EXTRACTABLE_TEXT`; OCR is not enabled.

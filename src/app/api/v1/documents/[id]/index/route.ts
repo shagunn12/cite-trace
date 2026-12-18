@@ -12,7 +12,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   try { session = await getServerSession(); }
   catch { return Response.json({ error: { code: "AUTH_UNAVAILABLE", message: "Authentication is unavailable." } }, { status: 503 }); }
   if (!session) return Response.json({ error: { code: "UNAUTHORIZED", message: "Sign in to index documents." } }, { status: 401 });
-  if (!vectorServicesConfigured()) return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message: "Add Cloudflare Workers AI credentials and Qdrant settings to .env.local, then restart the app." } }, { status: 503 });
+  if (!vectorServicesConfigured()) return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message: "Add CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, and QDRANT_URL to .env.local. Make sure Qdrant is running, then restart the app." } }, { status: 503 });
 
   const { id } = await context.params;
   try {

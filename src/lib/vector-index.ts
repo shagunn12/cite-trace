@@ -162,11 +162,13 @@ export async function searchQdrant(db: Db, input: { ownerId: string; question: s
   await ensureQdrantCollection();
   const must: Array<Record<string, unknown>> = [{ key: "ownerId", match: { value: input.ownerId } }];
   if (input.documentIds?.length) must.push({ key: "documentId", match: { any: input.documentIds } });
-  const result = await qdrantRequest<{ result?: Array<{ id: string | number; score: number; payload?: Record<string, unknown> }> }>(`/collections/${encodeURIComponent(QDRANT_COLLECTION)}/points/query`, {
+  const result = await qdrantRequest<{ result?: { points?: Array<{ id: string | number; score: number; payload?: Record<string, unknown> }> } | Array<{ id: string | number; score: number; payload?: Record<string, unknown> }> }>(`/collections/${encodeURIComponent(QDRANT_COLLECTION)}/points/query`, {
     method: "POST",
     body: JSON.stringify({ query: vector, limit: input.limit ?? 8, with_payload: true, filter: { must } }),
   });
-  return (result.result ?? []).map((point) => ({
+  const points = Array.isArray(result.result) ? result.result : result.result?.points;
+  if (!Array.isArray(points)) throw new VectorServiceError("Qdrant returned an unexpected search response.");
+  return points.map((point) => ({
     score: point.score,
     text: typeof point.payload?.text === "string" ? point.payload.text : "",
     documentId: String(point.payload?.documentId ?? ""),

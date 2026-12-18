@@ -1,8 +1,9 @@
 import { connection } from "next/server";
-import type { Document as MongoDocument } from "mongodb";
+import { MongoError, type Document as MongoDocument } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { getServerSession } from "@/lib/server-session";
-import { EMBEDDING_MODEL, QDRANT_COLLECTION, searchQdrant, VectorServiceError, vectorServicesConfigured } from "@/lib/vector-index";
+import { EMBEDDING_MODEL, QDRANT_COLLECTION, searchQdrant, VectorConfigError, VectorServiceError, vectorServicesConfigured } from "@/lib/vector-index";
+import { AnswerGenerationError, generateGroundedAnswer, type AnswerGenerationErrorCode, type GroundedAnswer } from "@/lib/answer-generation";
 
 interface SearchableDocument extends MongoDocument { _id: string; originalName: string; extension: string; ownerId: string; status: string; indexStatus: string; embeddingModel?: string; vectorCollection?: string }
 interface ParentPassage extends MongoDocument { _id: string; documentId: string; ownerId: string; text: string }
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     requestedIds = [...new Set(body.documentIds as string[])];
   }
 
-  if (!vectorServicesConfigured()) return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message: "Dense search needs Cloudflare Workers AI credentials and a running Qdrant service. Configure .env.local and restart the app." } }, { status: 503 });
+  if (!vectorServicesConfigured()) return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message: "Dense search needs CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, and QDRANT_URL in .env.local. Make sure Qdrant is running, then restart the app." } }, { status: 503 });
 
   try {
     const db = await getDatabase();
@@ -61,10 +62,40 @@ export async function POST(request: Request) {
         context: parent ? { text: parent.text } : null,
       };
     });
-    return Response.json({ data: { mode: "dense_vector", results } });
+
+    let answer: GroundedAnswer | null = null;
+    let answerError: { code: AnswerGenerationErrorCode | "GENERATION_UNAVAILABLE"; message: string } | null = null;
+    if (!results.length) {
+      answer = { text: "I couldn’t find relevant passages in the indexed documents, so I can’t answer this from your sources yet.", insufficientEvidence: true, citations: [] };
+    } else {
+      try {
+        answer = await generateGroundedAnswer(question, results);
+      } catch (error) {
+        const errorName = error instanceof Error ? error.name : "UnknownError";
+        const errorCode = error instanceof AnswerGenerationError ? error.code : undefined;
+        console.warn("[api/v1/search] Answer generation failed", { errorName, errorCode });
+        answerError = error instanceof AnswerGenerationError
+          ? { code: error.code, message: error.message }
+          : { code: "GENERATION_UNAVAILABLE", message: "CiteTrace could not generate an answer. The retrieved passages are still available." };
+      }
+    }
+
+    return Response.json({ data: { mode: "dense_vector", answer, answerError, results } });
   } catch (error) {
-    const message = error instanceof VectorServiceError ? error.message : "Evidence search could not reach MongoDB or a configured vector service. Check the server logs and service connections.";
-    return Response.json({ error: { code: "SEARCH_UNAVAILABLE", message } }, { status: 503 });
+    const errorName = error instanceof Error ? error.name : "UnknownError";
+    const errorCode = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined;
+    console.error("[api/v1/search] Evidence retrieval failed", { errorName, errorCode });
+
+    if (error instanceof VectorServiceError) {
+      return Response.json({ error: { code: "VECTOR_SERVICE_ERROR", message: error.message } }, { status: 503 });
+    }
+    if (error instanceof VectorConfigError) {
+      return Response.json({ error: { code: "VECTOR_CONFIGURATION_ERROR", message: error.message } }, { status: 503 });
+    }
+    if (error instanceof MongoError) {
+      return Response.json({ error: { code: "MONGODB_UNAVAILABLE", message: "CiteTrace couldn’t reach MongoDB. Check the database connection and try again." } }, { status: 503 });
+    }
+    return Response.json({ error: { code: "SEARCH_UNAVAILABLE", message: "Evidence search couldn’t complete. Try again in a moment." } }, { status: 503 });
   }
 }
 
