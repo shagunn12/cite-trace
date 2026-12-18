@@ -1,19 +1,42 @@
 # CiteTrace — Product Status
 
-**Current stage:** Local ingestion, cleaning, hierarchical chunking, dense + Qdrant BM25 sparse indexing, dense/sparse/hybrid retrieval with RRF, grounded answer generation, and the month-grouped Library are implemented. The user reports the hybrid flow passed manual QA and the code reviewer returned a green check. Groq `openai/gpt-oss-120b` remains the selected V1 answer model. The 33-question benchmark is implemented, but its aggregate run report has not been recorded here.
-**Next milestone:** Run and save the 33-question dense/sparse/hybrid retrieval comparison, then review answer faithfulness and citations on supported and unsupported questions. After local evaluation, prepare hosted storage and ingestion before attaching the purchased domain to Vercel: local-file storage and synchronous ingestion are not suitable for durable hosted document processing.
-**Deployment target:** Vercel after local validation.  
+**Current stage:** The local RAG flow is implemented, including ingestion, cleaning, hierarchical chunking, Cloudflare BGE-M3 embeddings, Qdrant dense and BM25 sparse indexing, hybrid retrieval with RRF, grounded Groq answers, and the month-grouped Library. The benchmark control is removed from the Research workflow; Dense, Sparse, and Hybrid remain available. Hosted R2 upload code and deployment instructions are prepared, but R2, Vercel, and the custom domain are not yet configured or verified.
+**Next milestone:** Create the private R2 bucket and Vercel project on the `dev` branch, add production environment variables, test a Preview deployment, then attach `citetrace.site` and deploy to Production. Synchronous ingestion is suitable for the current small V1 scope but should move to durable background jobs before broader use.
+**Deployment target:** Vercel at `https://citetrace.site`, after Preview verification.
 **Last updated:** 2026-12-18
 
 ## Product updates
+
+### 2026-12-18 — Prepare hosted uploads and deployment
+
+- Added direct browser-to-private-R2 uploads for hosted deployments, with short-lived signed upload URLs, owner-scoped pending object keys, object-size validation, promotion to permanent storage, and retry-safe deletion cleanup.
+- Kept local development on private local-file storage. Hosted app uploads require all four R2 variables; incomplete R2 configuration fails with an actionable service error.
+- Finalize and process each R2 file in its own request so multi-file batches do not all depend on a single function invocation. Set document upload and reindex routes to a 300-second maximum duration.
+- Added [the deployment guide](docs/DEPLOYMENT.md) for private bucket setup, CORS, pending-object lifecycle, Vercel environment variables, Preview checks, and GoDaddy DNS.
+- `npm run lint` and `npm run build` pass. The build logged failed Better Auth index creation because this runner could not connect to the configured Atlas cluster (`ECONNREFUSED`); live auth/database behavior is not verified.
+- Live R2 upload is still pending; no R2 credentials, bucket, Vercel project, or domain connection are configured in this workspace. The Atlas allowlist must also cover Vercel's fixed egress addresses, not only the laptop IP.
+
+### 2026-12-18 — Keep benchmark tooling out of the product workflow
+
+- Removed the one-PDF retrieval benchmark panel from the Research workspace because it was evaluation tooling, not a user-facing feature. The saved run and metrics remain in `docs/evaluation/runs/` as project records.
+- Kept the Dense, Sparse, and Hybrid retrieval choices in Research; Hybrid continues to use RRF.
+- Improved Groq request-rejection messages to include the HTTP status and safe provider error code or parameter, so a rejected request can be diagnosed without exposing credentials or document content.
+
+### 2026-12-18 — Correct the benchmark labels and verify PDF page citations
+
+- Manual QA found that the first benchmark report incorrectly marked the Bluetooth/Wi-Fi comparison as missing because its table-shaped anchor did not match the extracted passage text. The labeled evidence was present in the PDF and appeared in manual search.
+- Updated that question's evidence anchor to the source wording, then reprocessed the existing PDF in place. Its stale record had all 12 child passages labeled Page 1; it now reports 12 pages, 13 parent contexts, 34 child passages, and **Searchable** status. Search opens the Bluetooth/Wi-Fi passage at the correct **Page 10**.
+- Reran the 33-question retrieval-only benchmark. Dense and hybrid each found 33/33 labeled evidence anchors; BM25 found 32/33. Hybrid ranked best overall by MRR@8 and nDCG@8. Its only competitor miss was BM25 on the GPS power-saving question; hybrid found that evidence.
+- Saved the run details and downloaded JSON report in [the hybrid retrieval run record](docs/evaluation/runs/2026-12-18-hybrid-retrieval.md) and [benchmark report](docs/evaluation/runs/2026-12-18-hybrid-retrieval-seed-v2.json). This measures retrieval on one PDF, not answer accuracy or citation entailment.
+- The local source record is corrected and searchable. Reprocessing was performed directly because an in-app reprocess action is not yet available.
 
 ### 2026-12-18 — Add BM25 and RRF retrieval evaluation
 
 - Added Qdrant BM25 sparse indexing beside Cloudflare Workers AI BGE-M3 dense embeddings. Hybrid retrieval is the default and fuses up to 40 candidates per branch using RRF with `k=60`; dense-only and sparse-only modes remain selectable for comparison.
 - Added a 33-question labeled IoT PDF benchmark. It compares evidence-anchor ranks and reports Hit@8, MRR@8, and nDCG@8 without making Groq answer-generation calls. The signed-in user can download a JSON run report.
 - Added a retrieval-only option in Research to inspect modes without consuming Groq tokens. The benchmark route is authenticated and available only in local development.
-- Existing dense-only documents are marked **Needs indexing** and must be reindexed before current search can use them. Owner-scoped IDF requires Qdrant v1.19+; manual QA passed per the user, while the aggregate benchmark run is pending.
-- The user reports manual QA and code-review approval for the hybrid retrieval flow. No aggregate 33-question metrics are recorded yet.
+- Existing dense-only documents are marked **Needs indexing** and must be reindexed before current search can use them. Manual QA reindexed the benchmark PDF and confirmed it is searchable. Owner-scoped IDF requires Qdrant v1.19+.
+- Manual QA and code review passed the hybrid flow. The 33-question result is recorded in the newer run entry above.
 - The dataset covers one PDF; add more documents, answerable/unanswerable questions, and cross-document cases before making broad quality claims.
 
 ### 2026-12-18 — Keep Groq as the V1 answer model and move to retrieval evaluation
@@ -166,26 +189,29 @@
 | API design | Draft with local endpoints | [API_DESIGN.md](API_DESIGN.md) separates the current synchronous local API from the proposed hosted contracts. |
 | Local application foundation | Implemented in code; end-to-end verification pending | Next.js workspace, grounded answer/evidence, document detail, month-grouped Library with filtering, and email/password authentication UI. |
 | Authentication | Implemented; DB verification pending | Better Auth email/password, protected routes, session display, and sign-out. Requires configured MongoDB. |
-| RAG ingestion and hybrid retrieval | Implemented; manual QA/reviewer pass reported | Parsing, cleaning, parent-child chunking, Cloudflare Workers AI embeddings, Qdrant dense + BM25 indexing/retry, owner-scoped dense/sparse/hybrid search, and RRF. Existing dense-only documents need reindexing; aggregate benchmark metrics remain pending. |
+| RAG ingestion and hybrid retrieval | Implemented; local flow manually verified | Parsing, cleaning, parent-child chunking, Cloudflare Workers AI embeddings, Qdrant dense + BM25 indexing/retry, owner-scoped dense/sparse/hybrid search, and RRF. The benchmark PDF was reprocessed and is searchable with corrected page 10 citation metadata. |
 | Grounded answer generation and citation rank validation | Implemented; prompt update needs live verification | Groq answers from retrieved evidence; system instructions forbid unstated inferences, and the server rejects sufficient answers without citations. Citation rank checks do not prove entailment; the update needs a live rerun. |
-| Sparse retrieval and RRF | Implemented; manual QA/reviewer pass reported | Qdrant BM25 plus dense retrieval with RRF and selectable baselines. Run the 33-question comparison and record scores. |
+| Sparse retrieval and RRF | Implemented; benchmarked on one PDF | Qdrant BM25 plus dense retrieval with RRF and selectable baselines. Dense and hybrid scored 33/33 Hit@8; BM25 scored 32/33. See the run record for ranking metrics and limits. |
 | Manual RAG evaluation seed | Initial five-question run recorded | All five evidence anchors hit rank 1; answer/citation review remains separate. See [the run record](docs/evaluation/runs/2026-12-18-live-baseline.md). |
-| Automated retrieval benchmark | Implemented locally; run pending | Authenticated local route compares 33 question anchors across dense, sparse, and hybrid modes; it reports Hit@8, MRR@8, and nDCG@8 without Groq. Results are pending reindex and live Qdrant execution. |
-| Hosted deployment | Not started | Vercel is the target; hosting path not yet verified. |
+| Automated retrieval benchmark | Implemented and run locally | Authenticated local route compares 33 question anchors across dense, sparse, and hybrid modes without Groq. On the corrected, reindexed PDF, dense and hybrid each scored 33/33 Hit@8; BM25 scored 32/33. Detailed metrics and the JSON output are saved under `docs/evaluation/runs/`. |
+| Hosted object storage | Implemented in code; provisioning and live verification pending | Direct-to-private-R2 upload and deletion are implemented; bucket, scoped credentials, CORS, and lifecycle rule remain to be configured. |
+| Hosted deployment | Prepared; external setup pending | See [deployment guide](docs/DEPLOYMENT.md). Vercel project is not linked, no Preview has been deployed, and `citetrace.site` is not connected. |
 
 ## Backlog
 
 | Priority | Work item | Status |
 | --- | --- | --- |
 | P0 | Review PRD scope and settle signup, collections, file limits, OCR, and query-history behavior. | Planned; open product decisions remain |
-| P0 | Configure hosted storage adapter, ingestion worker, and provider choices for deployment. | Planned; local private storage is active; R2 and worker are not configured |
+| P0 | Provision the private R2 bucket, scoped credentials, CORS, and pending-object lifecycle rule. | R2 code is implemented; Cloudflare resources and credentials are not configured |
+| P0 | Create the Vercel project on `dev`, add production environment variables, verify Preview, and attach `citetrace.site`. | Pending external account setup; follow [deployment guide](docs/DEPLOYMENT.md) |
+| P1 | Move ingestion/indexing to durable background jobs with retries and observable job state. | Planned; current implementation is synchronous with a 300-second route maximum |
 | P0 | Define local environment and Next.js application foundation. | Complete |
 | P1 | Verify Better Auth sessions and owner-scoped document operations against configured MongoDB. | Implementation complete; live database verification pending |
 | P1 | Verify authenticated upload, indexing, search, deletion, and Library interactions against live services. | Pending end-to-end verification |
 | P1 | Run the five-question manual evaluation seed; record retrieval hit@8, answer correctness, and citation support. | Initial run recorded: 5/5 retrieval hits; four answers passed. Re-run tracker data flow after the fact-only prompt update and retry the fifth answer after Groq quota resets. See the run record. |
 | P1 | Tune dense retrieval and parent/child chunk sizes using the baseline. | Keep provisional settings for now; recheck answers after the prompt update and complete the quota-blocked answer before tuning. |
-| P1 | Reindex `IoT_Exam_Notes_SHORT.pdf` with BM25 vectors, then compare dense, sparse, and hybrid results. | Ready to run locally; Qdrant compatibility and results pending |
-| P1 | Run the 33-question retrieval benchmark and save its downloaded JSON report. | Benchmark implemented; no run recorded yet |
+| P1 | Reindex `IoT_Exam_Notes_SHORT.pdf` with BM25 vectors, then compare dense, sparse, and hybrid results. | Complete for the evaluation copy; reprocessed with correct 12-page metadata and confirmed Searchable |
+| P1 | Run the 33-question retrieval benchmark and save its downloaded JSON report. | Complete for one PDF; report and run record saved under `docs/evaluation/runs/` |
 | P1 | Review grounded answer faithfulness, citation support, and abstention behavior using representative supported and unsupported questions. | Pending live review; Groq remains the selected answer model |
 | P2 | Add reranking if evaluation shows a worthwhile improvement. | Planned |
 | P2 | Harden operations, privacy/deletion, monitoring, and verify Vercel plus worker deployment. | Planned |

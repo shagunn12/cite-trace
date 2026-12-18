@@ -4,9 +4,10 @@ import { connection } from "next/server";
 import { getServerSession } from "@/lib/server-session";
 import { getDatabase } from "@/lib/mongodb";
 import { deleteQdrantDocument, VectorServiceError, vectorServicesConfigured } from "@/lib/vector-index";
+import { deleteR2Object } from "@/lib/object-storage";
 import type { Document as MongoDocument } from "mongodb";
 
-interface StoredDocument extends MongoDocument { _id: string; ownerId: string; objectKey?: string; status?: string }
+interface StoredDocument extends MongoDocument { _id: string; ownerId: string; objectKey?: string; storageProvider?: "local" | "r2"; status?: string }
 
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
   await connection();
@@ -30,12 +31,16 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     await db.collection("document_chunks").deleteMany({ documentId: id, ownerId: session.user.id });
     await db.collection("document_parent_chunks").deleteMany({ documentId: id, ownerId: session.user.id });
     if (document.objectKey) {
-      const storageRoot = path.resolve(process.cwd(), ".local-storage");
-      const objectPath = path.resolve(storageRoot, document.objectKey);
-      if (!objectPath.startsWith(`${storageRoot}${path.sep}`)) {
-        return Response.json({ error: { code: "INVALID_STORAGE_KEY", message: "Stored file path is invalid; document cleanup can be retried." } }, { status: 500 });
+      if (document.storageProvider === "r2") {
+        await deleteR2Object(document.objectKey);
+      } else {
+        const storageRoot = path.resolve(process.cwd(), ".local-storage");
+        const objectPath = path.resolve(storageRoot, document.objectKey);
+        if (!objectPath.startsWith(`${storageRoot}${path.sep}`)) {
+          return Response.json({ error: { code: "INVALID_STORAGE_KEY", message: "Stored file path is invalid; document cleanup can be retried." } }, { status: 500 });
+        }
+        await rm(objectPath, { force: true });
       }
-      await rm(objectPath, { force: true });
     }
     await documents.deleteOne({ _id: id, ownerId: session.user.id });
     return Response.json({ data: { id, status: "DELETED" } });

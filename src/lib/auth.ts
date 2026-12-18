@@ -5,7 +5,9 @@ import { MongoClient } from "mongodb";
 const mongoUri = process.env.MONGODB_URI;
 const mongoDatabase = process.env.MONGODB_DATABASE ?? "citetrace";
 const authSecret = process.env.BETTER_AUTH_SECRET;
-const appBaseUrl = process.env.BETTER_AUTH_URL ?? process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+const vercelHost = process.env.VERCEL_URL?.trim();
+const previewBaseUrl = process.env.VERCEL_ENV !== "production" && vercelHost ? `https://${vercelHost}` : undefined;
+const appBaseUrl = process.env.BETTER_AUTH_URL ?? previewBaseUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? (vercelHost ? `https://${vercelHost}` : "http://localhost:3000");
 
 function getTrustedOrigins() {
   const configuredOrigins = [

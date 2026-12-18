@@ -6,6 +6,8 @@ import { deleteQdrantDocument, indexDocumentChunks, vectorServicesConfigured, Ve
 
 interface StoredDocument extends MongoDocument { _id: string; ownerId: string; status: string; indexStatus?: string; collectionId?: string }
 
+export const maxDuration = 300;
+
 export async function POST(_request: Request, context: { params: Promise<{ id: string }> }) {
   await connection();
   let session;

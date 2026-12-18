@@ -42,11 +42,81 @@ export function DocumentUploader() {
     setFileStages(Object.fromEntries(files.map((_, index) => [index, "Uploading"] satisfies [number, string])));
     setBusy(true);
     setMessage("");
-    const data = new FormData();
-    files.forEach((file) => data.append("files", file));
 
     try {
-      const response = await fetch("/api/v1/documents", { method: "POST", body: data });
+      const preparedResponse = await fetch("/api/v1/documents/upload-targets", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ files: files.map((file) => ({ name: file.name, size: file.size })) }),
+      });
+      const preparedText = await preparedResponse.text();
+      let preparedPayload: { data?: { mode?: "local" | "r2"; uploads?: Array<{ documentId: string; fileName: string; size: number; objectKey: string; uploadUrl: string; contentType: string }> }; error?: { message?: string } };
+      try { preparedPayload = JSON.parse(preparedText); }
+      catch { throw new Error(`Upload setup returned an unreadable response (HTTP ${preparedResponse.status}). Restart the app and check the server terminal.`); }
+      if (!preparedResponse.ok) throw new Error(preparedPayload.error?.message ?? `Upload setup failed (HTTP ${preparedResponse.status}).`);
+
+      const completedResults: UploadResult[] = [];
+      if (preparedPayload.data?.mode === "r2" && preparedPayload.data.uploads?.length === files.length) {
+        const uploads = preparedPayload.data.uploads;
+        for (const [index, file] of files.entries()) {
+          setActiveFileIndex(index);
+          setStage("uploading");
+          setFileStages((current) => ({ ...current, [index]: "Uploading" }));
+          try {
+            const uploadResponse = await fetch(uploads[index].uploadUrl, {
+              method: "PUT",
+              headers: { "Content-Type": uploads[index].contentType },
+              body: file,
+            });
+            if (!uploadResponse.ok) throw new Error(`Secure storage rejected this file (HTTP ${uploadResponse.status}). Check the R2 bucket CORS settings and retry.`);
+            setFileStages((current) => ({ ...current, [index]: "Uploaded" }));
+
+            // Finalize one file per function request so a batch cannot exceed Vercel's
+            // function duration limit just because several files were selected.
+            const response = await fetch("/api/v1/documents", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ uploads: [
+                { documentId: uploads[index].documentId, fileName: uploads[index].fileName, size: uploads[index].size, objectKey: uploads[index].objectKey },
+              ] }),
+            });
+            const completed = await consumeProcessingResponse(response, index);
+            completedResults.push(...completed.results);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "Upload failed.";
+            setFileStages((current) => ({ ...current, [index]: "Failed" }));
+            completedResults.push({ fileName: file.name, ok: false, error: { message } });
+          }
+        }
+      } else if (preparedPayload.data?.mode === "local") {
+        const data = new FormData();
+        files.forEach((file) => data.append("files", file));
+        const response = await fetch("/api/v1/documents", { method: "POST", body: data });
+        const completed = await consumeProcessingResponse(response, 0);
+        completedResults.push(...completed.results);
+      } else {
+        throw new Error("The server returned an incomplete upload setup. Restart the app and retry.");
+      }
+
+      const succeeded = completedResults.filter((result) => result.ok).length;
+      const failed = completedResults.length - succeeded;
+      const summary = completedResults.map((result) => result.ok
+        ? `✓ ${result.fileName}: ${result.document?.chunkCount ?? 0} searchable passages from ${result.document?.parentChunkCount ?? 0} context groups · ${result.document?.indexStatus === "READY" ? "indexed" : result.document?.indexStatus === "FAILED" ? `index failed: ${result.document.indexError ?? "retry from the document list"}` : "needs indexing before search"}`
+        : `✕ ${result.fileName}: ${result.error?.message ?? "processing failed"}`)
+        .join("\n");
+      setMessage(`${succeeded} uploaded · ${failed} failed${summary ? `\n${summary}` : ""}`);
+      if (succeeded > 0) {
+        if (input.current) input.current.value = "";
+        router.refresh();
+      }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Upload failed.");
+    } finally {
+      setBusy(false);
+      setActiveFileIndex(null);
+    }
+
+    async function consumeProcessingResponse(response: Response, fileIndexOffset: number): Promise<UploadCompletion> {
       const contentType = response.headers.get("content-type") ?? "";
       if (!response.ok || !contentType.includes("application/x-ndjson")) {
         const text = await response.text();
@@ -67,8 +137,9 @@ export function DocumentUploader() {
         const update = JSON.parse(line) as UploadEvent;
         if (update.type === "stage") {
           setStage(update.stage);
-          setActiveFileIndex(update.fileIndex);
-          setFileStages((current) => ({ ...current, [update.fileIndex]: STAGE_LABELS[update.stage] }));
+          const fileIndex = update.fileIndex + fileIndexOffset;
+          setActiveFileIndex(fileIndex);
+          setFileStages((current) => ({ ...current, [fileIndex]: STAGE_LABELS[update.stage] }));
         } else if (update.type === "file-result") {
           const resultStage = !update.result.ok
             ? "Failed"
@@ -77,7 +148,8 @@ export function DocumentUploader() {
               : update.result.document?.indexStatus === "FAILED"
                 ? "Index failed"
                 : "Needs indexing";
-          setFileStages((current) => ({ ...current, [update.fileIndex]: resultStage }));
+          const fileIndex = update.fileIndex + fileIndexOffset;
+          setFileStages((current) => ({ ...current, [fileIndex]: resultStage }));
         } else if (update.type === "complete") {
           completion.value = update.data;
         }
@@ -96,22 +168,7 @@ export function DocumentUploader() {
       }
       if (buffer.trim()) handleEvent(buffer);
       if (!completion.value) throw new Error("The processing stream ended before it returned the upload results. Retry the upload.");
-      const completed = completion.value;
-
-      const summary = completed.results.map((result) => result.ok
-        ? `✓ ${result.fileName}: ${result.document?.chunkCount ?? 0} searchable passages from ${result.document?.parentChunkCount ?? 0} context groups · ${result.document?.indexStatus === "READY" ? "indexed" : result.document?.indexStatus === "FAILED" ? `index failed: ${result.document.indexError ?? "retry from the document list"}` : "needs indexing before search"}`
-        : `✕ ${result.fileName}: ${result.error?.message ?? "processing failed"}`)
-        .join("\n");
-      setMessage(`${completed.succeeded} uploaded · ${completed.failed} failed${summary ? `\n${summary}` : ""}`);
-      if (completed.succeeded > 0) {
-        if (input.current) input.current.value = "";
-        router.refresh();
-      }
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Upload failed.");
-    } finally {
-      setBusy(false);
-      setActiveFileIndex(null);
+      return completion.value;
     }
   }
 
