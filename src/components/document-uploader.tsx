@@ -3,42 +3,133 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 
+type UploadStage = "uploading" | "extracting" | "cleaning" | "chunking" | "saving" | "indexing";
+type UploadedDocument = { chunkCount: number; parentChunkCount?: number; indexStatus?: string; indexError?: string | null };
+type UploadResult = { fileName: string; ok: boolean; document?: UploadedDocument; error?: { message: string } };
+type UploadCompletion = { results: UploadResult[]; succeeded: number; failed: number };
+type UploadEvent =
+  | { type: "stage"; fileIndex: number; fileName: string; stage: Exclude<UploadStage, "uploading">; total: number }
+  | { type: "file-result"; fileIndex: number; result: UploadResult }
+  | { type: "complete"; data: UploadCompletion };
+
+const STAGE_LABELS: Record<UploadStage, string> = {
+  uploading: "Uploading",
+  extracting: "Extracting",
+  cleaning: "Cleaning",
+  chunking: "Chunking",
+  saving: "Saving",
+  indexing: "Indexing",
+};
+
 export function DocumentUploader() {
   const router = useRouter();
   const input = useRef<HTMLInputElement>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [selectedFiles, setSelectedFiles] = useState<File[]>([]);
+  const [stage, setStage] = useState<UploadStage>("uploading");
+  const [activeFileIndex, setActiveFileIndex] = useState<number | null>(null);
+  const [fileStages, setFileStages] = useState<Record<number, string>>({});
+
   async function upload(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const files = Array.from(input.current?.files ?? []);
     if (!files.length) { setMessage("Choose one or more files first."); return; }
-    setBusy(true); setMessage("");
-    const data = new FormData(); files.forEach((file) => data.append("files", file));
+
+    setSelectedFiles(files);
+    setStage("uploading");
+    setActiveFileIndex(null);
+    setFileStages(Object.fromEntries(files.map((_, index) => [index, "Uploading"] satisfies [number, string])));
+    setBusy(true);
+    setMessage("");
+    const data = new FormData();
+    files.forEach((file) => data.append("files", file));
+
     try {
       const response = await fetch("/api/v1/documents", { method: "POST", body: data });
-      const body = await response.text();
-      let payload: { data?: { results?: Array<{ fileName: string; ok: boolean; document?: { chunkCount: number; parentChunkCount?: number; indexStatus?: string }; error?: { message: string } }>; succeeded?: number; failed?: number }; error?: { message?: string } };
-      try { payload = JSON.parse(body); }
-      catch { throw new Error(`Server returned an unreadable response (HTTP ${response.status}). Restart the app and check the server terminal for the error.`); }
-      if (!response.ok && !payload.data?.results) throw new Error(payload.error?.message ?? `Upload failed (HTTP ${response.status}).`);
-      const results = payload.data?.results ?? [];
-      const summary = results.map((result) => result.ok ? `✓ ${result.fileName}: ${result.document?.chunkCount ?? 0} searchable passages from ${result.document?.parentChunkCount ?? 0} context groups · ${result.document?.indexStatus === "READY" ? "indexed" : result.document?.indexStatus === "FAILED" ? "index failed; retry from the document list" : "needs indexing before search"}` : `✕ ${result.fileName}: ${result.error?.message ?? "processing failed"}`).join("\n");
-      setMessage(`${payload.data?.succeeded ?? 0} uploaded · ${payload.data?.failed ?? 0} failed${summary ? `\n${summary}` : ""}`);
-      if ((payload.data?.succeeded ?? 0) > 0) {
+      const contentType = response.headers.get("content-type") ?? "";
+      if (!response.ok || !contentType.includes("application/x-ndjson")) {
+        const text = await response.text();
+        let payload: { error?: { message?: string } } = {};
+        try { payload = JSON.parse(text) as { error?: { message?: string } }; }
+        catch { throw new Error(`Server returned an unreadable response (HTTP ${response.status}). Restart the app and check the server terminal for the error.`); }
+        throw new Error(payload.error?.message ?? `Upload failed (HTTP ${response.status}).`);
+      }
+
+      if (!response.body) throw new Error("The server closed the processing stream unexpectedly. Retry the upload.");
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      const completion: { value: UploadCompletion | null } = { value: null };
+
+      const handleEvent = (line: string) => {
+        if (!line.trim()) return;
+        const update = JSON.parse(line) as UploadEvent;
+        if (update.type === "stage") {
+          setStage(update.stage);
+          setActiveFileIndex(update.fileIndex);
+          setFileStages((current) => ({ ...current, [update.fileIndex]: STAGE_LABELS[update.stage] }));
+        } else if (update.type === "file-result") {
+          const resultStage = !update.result.ok
+            ? "Failed"
+            : update.result.document?.indexStatus === "READY"
+              ? "Searchable"
+              : update.result.document?.indexStatus === "FAILED"
+                ? "Index failed"
+                : "Needs indexing";
+          setFileStages((current) => ({ ...current, [update.fileIndex]: resultStage }));
+        } else if (update.type === "complete") {
+          completion.value = update.data;
+        }
+      };
+
+      while (true) {
+        const { done, value } = await reader.read();
+        buffer += decoder.decode(value, { stream: !done });
+        let newline = buffer.indexOf("\n");
+        while (newline !== -1) {
+          handleEvent(buffer.slice(0, newline));
+          buffer = buffer.slice(newline + 1);
+          newline = buffer.indexOf("\n");
+        }
+        if (done) break;
+      }
+      if (buffer.trim()) handleEvent(buffer);
+      if (!completion.value) throw new Error("The processing stream ended before it returned the upload results. Retry the upload.");
+      const completed = completion.value;
+
+      const summary = completed.results.map((result) => result.ok
+        ? `✓ ${result.fileName}: ${result.document?.chunkCount ?? 0} searchable passages from ${result.document?.parentChunkCount ?? 0} context groups · ${result.document?.indexStatus === "READY" ? "indexed" : result.document?.indexStatus === "FAILED" ? `index failed: ${result.document.indexError ?? "retry from the document list"}` : "needs indexing before search"}`
+        : `✕ ${result.fileName}: ${result.error?.message ?? "processing failed"}`)
+        .join("\n");
+      setMessage(`${completed.succeeded} uploaded · ${completed.failed} failed${summary ? `\n${summary}` : ""}`);
+      if (completed.succeeded > 0) {
         if (input.current) input.current.value = "";
         router.refresh();
       }
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Upload failed."); }
-    finally { setBusy(false); }
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Upload failed.");
+    } finally {
+      setBusy(false);
+      setActiveFileIndex(null);
+    }
   }
+
+  const activeFileName = activeFileIndex === null ? null : selectedFiles[activeFileIndex]?.name;
+  const currentPhaseLabel = `${STAGE_LABELS[stage]}${activeFileIndex === null ? "…" : ` · ${activeFileIndex + 1}/${selectedFiles.length}`}`;
+
   return <form className="upload-form" onSubmit={upload}>
-    <input ref={input} type="file" multiple accept=".pdf,.docx,.md,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain" aria-label="Select multiple PDF, DOCX, Markdown, or text files" onChange={(event) => { setSelectedFiles(Array.from(event.target.files ?? [])); setMessage(""); }} />
-    <button className="button primary upload-submit-button" disabled={busy} type="submit" aria-label={busy ? "Processing selected documents" : undefined} aria-busy={busy}>{busy ? <><span className="shimmer-block button-loading-shimmer" aria-hidden="true" /><span className="sr-only">Processing selected documents</span></> : "＋ Add document"}</button>
+    <input ref={input} type="file" multiple disabled={busy} accept=".pdf,.docx,.md,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/markdown,text/plain" aria-label="Select multiple PDF, DOCX, Markdown, or text files" onChange={(event) => { setSelectedFiles(Array.from(event.target.files ?? [])); setMessage(""); }} />
+    <button className="button primary upload-submit-button" disabled={busy} type="submit" aria-label={busy ? currentPhaseLabel : undefined} aria-busy={busy}>{busy ? currentPhaseLabel : "＋ Add document"}</button>
     <span className="upload-hint">PDF, DOCX, MD, or TXT · up to 10 files · 20 MiB each · 100 MiB total</span>
-    {busy && <div className="upload-progress" role="status" aria-label={`Processing ${selectedFiles.length} selected document${selectedFiles.length === 1 ? "" : "s"}`} aria-busy="true">
-      <div className="progress-track" role="progressbar" aria-label="Upload and document processing" aria-valuetext="Upload and processing in progress"><span /></div>
-      <div className="upload-skeleton-list">{selectedFiles.map((file) => <div className="upload-skeleton-row" key={`${file.name}-${file.size}`}><span className="skeleton-file"/><span className="skeleton-copy"><i/><i/></span><span className="skeleton-status"/></div>)}</div>
+    {busy && <div className="upload-progress" aria-busy="true">
+      <p className="upload-phase-label" role="status" aria-live="polite">{activeFileName ? `${activeFileName} · ${STAGE_LABELS[stage]}` : `Uploading ${selectedFiles.length} document${selectedFiles.length === 1 ? "" : "s"}`}</p>
+      <div className="progress-track" role="progressbar" aria-label="Document processing progress" aria-valuetext={STAGE_LABELS[stage]}><span /></div>
+      <div className="upload-file-stages" aria-label="Per-document processing stages">
+        {selectedFiles.map((file, index) => <div className="upload-file-stage" key={`${file.name}-${file.size}-${index}`}>
+          <b title={file.name}>{file.name}</b><small>{fileStages[index] ?? "Queued"}</small>
+        </div>)}
+      </div>
     </div>}
     {message && <p className="upload-message" role="status">{message}</p>}
   </form>;

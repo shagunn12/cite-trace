@@ -2,9 +2,9 @@ import { connection } from "next/server";
 import type { Document as MongoDocument } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { getServerSession } from "@/lib/server-session";
-import { searchQdrant, vectorServicesConfigured } from "@/lib/vector-index";
+import { EMBEDDING_MODEL, QDRANT_COLLECTION, searchQdrant, VectorServiceError, vectorServicesConfigured } from "@/lib/vector-index";
 
-interface SearchableDocument extends MongoDocument { _id: string; originalName: string; extension: string; ownerId: string; status: string; indexStatus: string }
+interface SearchableDocument extends MongoDocument { _id: string; originalName: string; extension: string; ownerId: string; status: string; indexStatus: string; embeddingModel?: string; vectorCollection?: string }
 interface ParentPassage extends MongoDocument { _id: string; documentId: string; ownerId: string; text: string }
 
 export async function POST(request: Request) {
@@ -35,11 +35,11 @@ export async function POST(request: Request) {
     requestedIds = [...new Set(body.documentIds as string[])];
   }
 
-  if (!vectorServicesConfigured()) return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message: "Dense search needs an embedding key and a running Qdrant service. Configure .env.local and restart the app." } }, { status: 503 });
+  if (!vectorServicesConfigured()) return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message: "Dense search needs Cloudflare Workers AI credentials and a running Qdrant service. Configure .env.local and restart the app." } }, { status: 503 });
 
   try {
     const db = await getDatabase();
-    const filter = { ownerId: session.user.id, status: "READY", indexStatus: "READY", ...(requestedIds ? { _id: { $in: requestedIds } } : {}) };
+    const filter = { ownerId: session.user.id, status: "READY", indexStatus: "READY", embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION, ...(requestedIds ? { _id: { $in: requestedIds } } : {}) };
     const documents = await db.collection<SearchableDocument>("documents").find(filter, { projection: { originalName: 1, extension: 1 } }).toArray();
     if (requestedIds && documents.length !== requestedIds.length) return Response.json({ error: { code: "DOCUMENTS_NOT_SEARCHABLE", message: "One or more selected documents are unavailable or not indexed." } }, { status: 404 });
     if (!documents.length) return Response.json({ error: { code: "NO_INDEXED_DOCUMENTS", message: "Index a document before searching your evidence." } }, { status: 409 });
@@ -62,8 +62,9 @@ export async function POST(request: Request) {
       };
     });
     return Response.json({ data: { mode: "dense_vector", results } });
-  } catch {
-    return Response.json({ error: { code: "SEARCH_UNAVAILABLE", message: "Evidence search could not reach the configured database or vector services. Check MongoDB, OpenAI, and Qdrant." } }, { status: 503 });
+  } catch (error) {
+    const message = error instanceof VectorServiceError ? error.message : "Evidence search could not reach MongoDB or a configured vector service. Check the server logs and service connections.";
+    return Response.json({ error: { code: "SEARCH_UNAVAILABLE", message } }, { status: 503 });
   }
 }
 

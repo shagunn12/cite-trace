@@ -1,7 +1,7 @@
 # CiteTrace — API Design
 
 **Status:** Initial contract draft  
-**Last updated:** 2026-12-16  
+**Last updated:** 2026-12-17
 **Related documents:** [PRD.md](PRD.md) · [SYSTEM_DESIGN_ARCHITECTURE.md](SYSTEM_DESIGN_ARCHITECTURE.md) · [DATABASE_DESIGN.md](DATABASE_DESIGN.md)
 
 ## 1. Purpose and conventions
@@ -9,7 +9,7 @@
 This document proposes the V1 HTTP API for CiteTrace. The Next.js server owns application routes and authentication integration. Better Auth exposes its own auth endpoints; application resources use the `/api/v1` prefix. The document upload/list slice is implemented; other endpoints remain a draft.
 
 - Base path: `/api/v1`
-- Content type: JSON except multipart upload requests or direct object-storage uploads.
+- Content type: JSON except multipart upload requests, direct object-storage uploads, and the local document-processing NDJSON stream.
 - Authentication: Better Auth session cookie; all resource routes require an authenticated session unless marked public.
 - Authorization: derive `ownerId` from the session. Never accept it from request bodies or query parameters.
 - IDs: opaque strings representing internal MongoDB IDs; clients must not infer authority from them.
@@ -135,11 +135,11 @@ If the server proxies upload, it may instead accept multipart bytes and return t
 
 ### Implemented local upload slice
 
-- `POST /api/v1/documents` accepts multipart field `file` for PDF, DOCX, Markdown, and UTF-8 TXT files up to 20 MiB. It requires a Better Auth session, extracts text synchronously, stores the original under ignored private `.local-storage/`, and persists the document plus traceable chunks in MongoDB. Response is `201` with a ready document summary.
+- `POST /api/v1/documents` accepts multipart fields `files` or `file` for PDF, DOCX, Markdown, and UTF-8 TXT files up to 20 MiB each. It requires a Better Auth session, stores the original under ignored private `.local-storage/`, and persists the document plus traceable chunks in MongoDB.
 - `GET /api/v1/documents` lists the caller's latest 100 documents and omits private storage keys.
 - `DELETE /api/v1/documents/:id` marks an owned document `DELETING`, then removes its local source file, chunks, and MongoDB document record. Cleanup is idempotent and can be retried after a partial failure.
-- The upload endpoint accepts repeated multipart `files` fields (up to 10 files, 20 MiB each, 100 MiB batch total) and returns one success/error result per file; partial success uses HTTP `207`. It caps the request stream at 101 MiB (including multipart overhead) before parsing form data, even when `Content-Length` is absent.
-- This local implementation uses an implicit `default` collection and synchronous processing. It stores larger context units in `document_parent_chunks` and smaller child passages in `document_chunks`. If `OPENAI_API_KEY` and `QDRANT_URL` are configured, upload embeds and indexes the children before returning; otherwise the document remains `indexStatus: PENDING`. Embedding/index failures are reported as `FAILED` without discarding the original or cleaned text.
+- The upload endpoint accepts up to 10 files per request (20 MiB each, 100 MiB batch total). It caps the request stream at 101 MiB (including multipart overhead) before parsing form data, even when `Content-Length` is absent. After validation, it returns HTTP `200` with an `application/x-ndjson` stream containing per-file stage events (`extracting`, `cleaning`, `chunking`, `saving`, `indexing`), per-file results, and a final completion event. Validation failures before streaming use the standard JSON error shape and HTTP error status; per-file processing failures are included in the stream.
+- This local implementation uses an implicit `default` collection and synchronous processing. It stores larger context units in `document_parent_chunks` and smaller child passages in `document_chunks`. If `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `QDRANT_URL` are configured, upload automatically embeds child passages with Cloudflare Workers AI `@cf/baai/bge-m3` and indexes the 1,024-dimensional vectors in Qdrant; otherwise the document remains `indexStatus: PENDING`. Embedding/index failures are reported as `FAILED` without discarding the original or cleaned text. Search only includes documents indexed with the current embedding model and collection; older vectors are marked for reindexing. Groq GPT-OSS 120B is selected for future answer generation but is not called by the current API. The UI keeps search disabled until at least one current-model document has `indexStatus: READY`.
 - `POST /api/v1/documents/:id/index` retries indexing for an owned, ready document. `INDEXING` is claimed conditionally so concurrent retries do not duplicate active work.
 - `POST /api/v1/search` embeds the question and returns up to eight dense-retrieval child passages from owner-owned, `READY` indexed documents, with matching parent context from MongoDB. It accepts `{ "question": "...", "documentIds": ["..."] }`; `documentIds` is optional and narrows scope. Results include source document, child passage, page, heading, and parent context metadata, but no answer generation or similarity-as-confidence.
 - Document deletion removes indexed Qdrant points before MongoDB child/parent chunks and private local file cleanup. Stale vector points from failed indexing are excluded because search derives the permitted document IDs from MongoDB.

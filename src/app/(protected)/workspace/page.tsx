@@ -6,10 +6,13 @@ import { getDatabase } from "@/lib/mongodb";
 import { DocumentActions } from "@/components/document-actions";
 import { IndexDocumentButton } from "@/components/index-document-button";
 import { EvidenceSearch } from "@/components/evidence-search";
+import { connection } from "next/server";
+import { currentIndexStatus } from "@/lib/vector-index";
 
-type DocumentRow = { _id: string; originalName: string; extension: string; byteSize: number; status: string; indexStatus?: string; chunkCount: number; pageCount: number | null; createdAt: Date };
+type DocumentRow = { _id: string; originalName: string; extension: string; byteSize: number; status: string; indexStatus?: string; embeddingModel?: string; vectorCollection?: string; chunkCount: number; pageCount: number | null; createdAt: Date };
 
 export default async function WorkspacePage() {
+  await connection();
   const session = await getServerSession();
   let documents: DocumentRow[] = [];
   let storageAvailable = true;
@@ -18,21 +21,21 @@ export default async function WorkspacePage() {
     documents = await db.collection<DocumentRow>("documents").find({ ownerId: session?.user.id, status: { $ne: "DELETED" } }).sort({ createdAt: -1 }).limit(100).toArray();
   } catch { storageAvailable = false; }
   const ready = documents.filter((doc) => doc.status === "READY").length;
-  const indexed = documents.filter((doc) => doc.status === "READY" && doc.indexStatus === "READY").length;
+  const indexed = documents.filter((doc) => doc.status === "READY" && currentIndexStatus(doc) === "READY").length;
   return <CiteShell><div className="content-wrap">
     <header className="page-heading"><div><div className="eyebrow">Research workspace</div><div className="heading-row"><h1>Document library</h1><span className="count-badge">{documents.length} documents</span></div><p>Upload sources to extract searchable, traceable passages.</p></div></header>
-    <section className="panel upload-panel"><div><h2>Add source documents</h2><p>Original files stay in private local storage. Scanned PDFs need OCR, which is not enabled yet.</p></div><DocumentUploader /></section>
+    <section className="panel upload-panel"><div><span className="eyebrow">Step 1 · Add documents</span><h2>Add source documents</h2><p>Original files stay in private local storage. Scanned PDFs need OCR, which is not enabled yet.</p></div><DocumentUploader /></section>
     {!storageAvailable && <p className="notice warning" role="status">Document storage is unavailable. Check the MongoDB connection and try again.</p>}
-    <EvidenceSearch indexedDocumentCount={indexed} />
-    <section className="library"><div className="library-heading"><div><div className="heading-row"><h2>Your documents</h2><span className="subtle">({ready} ready)</span></div></div></div>
+    <section className="library"><div className="library-heading"><div><span className="eyebrow">Step 2 · Index documents</span><div className="heading-row"><h2>Your documents</h2><span className="count-badge">{ready} ready</span></div><p className="library-description">Index each source to make its passages searchable.</p></div></div>
       {documents.length ? <div className="document-list">{documents.map((doc) => <article className="document-row" key={doc._id}>
         <Link className="document-open" href={`/document?id=${encodeURIComponent(doc._id)}`}>
           <span className={`file-icon ${doc.extension === "md" || doc.extension === "txt" ? "md" : doc.extension === "docx" ? "doc" : "pdf"}`}>{doc.extension.toUpperCase()}</span>
           <span className="document-name"><b>{doc.originalName}</b><small>{doc.pageCount ? `PDF · ${doc.pageCount} pages · ` : `${doc.extension.toUpperCase()} · `}{doc.chunkCount} passages · {(doc.byteSize / 1024).toFixed(0)} KiB · {new Date(doc.createdAt).toLocaleDateString()}</small></span>
         </Link>
-        {doc.status === "DELETING" ? <span className="status-badge failed">Deletion pending</span> : <IndexDocumentButton documentId={doc._id} status={doc.indexStatus} compact />}
+        {doc.status === "DELETING" ? <span className="status-badge failed">Deletion pending</span> : <IndexDocumentButton documentId={doc._id} status={currentIndexStatus(doc)} compact />}
         <DocumentActions documentId={doc._id} fileName={doc.originalName} compact />
       </article>)}</div> : <div className="panel empty-documents"><b>No documents yet</b><p>Upload a PDF, DOCX, Markdown, or TXT file to create your first traceable passages.</p></div>}
     </section>
+    <EvidenceSearch indexedDocumentCount={indexed} />
   </div></CiteShell>;
 }

@@ -137,7 +137,7 @@ These are proposed starting choices to make the project concrete. Confirm compat
 | Retrieval database | Qdrant | Store chunk representations and perform dense and sparse retrieval; combine ranked results with RRF. Validate sparse retrieval quality against the evaluation set. |
 | Original files | Local private storage in development; Cloudflare R2 for hosting | Keep uploads outside MongoDB; use R2's S3-compatible API through a storage adapter. |
 | Ingestion jobs | MongoDB-backed durable job records with a separate worker | Run a worker process locally and as a separate hosted worker; web requests enqueue work and return. Reassess the queue if measured load requires it. |
-| AI services | OpenAI model lineup below as the initial candidate | Model IDs and token prices are user-supplied estimates; verify current availability and pricing before implementation. Keep providers configurable. |
+| AI services | Cloudflare Workers AI `@cf/baai/bge-m3` for embeddings; Groq `openai/gpt-oss-120b` for planned answer generation | Quotas and access depend on current provider terms and account limits. Keep providers configurable and do not promise a fixed free-use period. |
 
 ### Initial ingestion defaults
 
@@ -148,21 +148,20 @@ These are proposed starting choices to make the project concrete. Confirm compat
 - Preserve page numbers for PDF and heading/paragraph locations for text-like formats. Use versioned, overlapping chunks (initially 800 tokens with 120-token overlap) and evaluate before tuning.
 - Clean conservatively: normalize Unicode and line endings, remove extraction control characters and repeated whitespace, and repair likely PDF line-wrap hyphenation. Preserve headings, source page numbers, punctuation, and the untouched original; show processing metrics and chunk previews.
 
-### Initial model and cost assumptions
+### Selected model plan
 
-The following values were supplied for planning and are quoted per 1 million tokens. Treat them as estimates until checked against current provider pricing and account terms.
+| Role | Provider and model | V1 status |
+| --- | --- | --- |
+| Embeddings | Cloudflare Workers AI `@cf/baai/bge-m3` (1,024-dimensional dense vectors) | Used by current indexing and dense search. |
+| Answer generation | Groq `openai/gpt-oss-120b` | Selected for the upcoming grounded-answer feature; not yet called by the app. |
 
-| Role | Model | Input cost | Output cost | Notes |
-| --- | --- | ---: | ---: | --- |
-| Embeddings | `text-embedding-3-small` | $0.02 standard; $0.01 Batch | — | Per 1M input tokens. |
-| Primary generator | `gpt-6-luna` | $0.10 standard; $0.01 cached | $0.50 | Cached rate is recorded as cached input, based on the supplied pricing notation. |
-| Fallback / heavy generator | `gpt-6.1-terra` | $1.00 standard; $0.05 cached | $5.00 | Cached rate is recorded as cached input, based on the supplied pricing notation. |
+Free-tier quotas can change, vary by account, and are not a guarantee of one or two weeks of daily use. Check current account limits before relying on the free allocation. Retrieval remains dense-only until sparse retrieval and RRF are implemented and evaluated.
 
 ## 11. Open decisions
 
 - Whether public self-registration is enabled for the hosted release.
 - Job queue/worker choices.
-- Verify current availability and pricing for the proposed embedding and generator models; compare quality, latency, and local development constraints before locking them in.
+- Evaluate embedding and answer quality, latency, and actual account quotas before deployment; keep both providers replaceable.
 - File size, per-user storage, and collection limits for V1.
 - Whether scanned PDFs receive OCR in V1 or are reported as unsupported.
 - Whether users can select a subset of documents per query in addition to searching a whole collection.

@@ -19,7 +19,7 @@ async function SignInPanel({ searchParams }: SignInPageProps) {
     <section className="panel auth-card">
       <div className="auth-intro"><h1>Sign in to CiteTrace</h1><p>Access your document collections and grounded citations.</p></div>
       {!authConfigurationReady && <p className="auth-error" role="status">Authentication is not configured yet. Copy <code>.env.example</code> to <code>.env.local</code>, set a MongoDB connection string and a random secret of at least 32 characters, then restart the app.</p>}
-      {status === "unavailable" && <p className="auth-error" role="status">CiteTrace could not verify your session. Check the MongoDB connection, then try signing in again.</p>}
+      {status === "unavailable" && <p className="auth-error" role="status">CiteTrace could not check your session because the database connection failed. Your session may still be active. Once MongoDB is reachable, <Link href="/workspace">retry the session check</Link>.</p>}
       <AuthForm disabled={!authConfigurationReady} />
       <p className="privacy-note">Your account and session are stored through Better Auth and MongoDB.</p>
       <small className="auth-foot">CiteTrace · Grounded document synthesis with traceable citations</small>

@@ -3,7 +3,7 @@ import path from "node:path";
 import { connection } from "next/server";
 import { getServerSession } from "@/lib/server-session";
 import { getDatabase } from "@/lib/mongodb";
-import { deleteQdrantDocument, vectorServicesConfigured } from "@/lib/vector-index";
+import { deleteQdrantDocument, VectorServiceError, vectorServicesConfigured } from "@/lib/vector-index";
 import type { Document as MongoDocument } from "mongodb";
 
 interface StoredDocument extends MongoDocument { _id: string; ownerId: string; objectKey?: string; status?: string }
@@ -39,7 +39,8 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     }
     await documents.deleteOne({ _id: id, ownerId: session.user.id });
     return Response.json({ data: { id, status: "DELETED" } });
-  } catch {
-    return Response.json({ error: { code: "DELETE_INCOMPLETE", message: "Deletion could not finish. Retry it from the document list; cleanup is safe to retry." } }, { status: 503 });
+  } catch (error) {
+    const message = error instanceof VectorServiceError ? error.message : "Deletion could not finish. Retry it from the document list; cleanup is safe to retry.";
+    return Response.json({ error: { code: "DELETE_INCOMPLETE", message } }, { status: 503 });
   }
 }

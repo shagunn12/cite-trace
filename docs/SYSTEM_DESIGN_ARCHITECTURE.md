@@ -8,7 +8,7 @@
 
 This document describes the proposed architecture for CiteTrace V1: a multi-user retrieval-augmented generation (RAG) research assistant that ingests PDF, DOCX, Markdown, and plain-text files; answers questions over one or more documents; and cites the supporting passages.
 
-The application will run locally during development. Vercel is the web hosting target. The initial technology direction is Next.js and TypeScript, Better Auth, MongoDB, Qdrant, Cloudflare R2 for hosted object storage, and configurable AI providers. Use local private storage during development behind the same storage adapter. Use durable MongoDB job records and a separate worker process initially; move to a dedicated queue if measured load requires it. Specific AI providers and limits remain subject to evaluation.
+The application will run locally during development. Vercel is the web hosting target. The initial technology direction is Next.js and TypeScript, Better Auth, MongoDB, Qdrant, Cloudflare R2 for hosted object storage, Cloudflare Workers AI `@cf/baai/bge-m3` embeddings, and Groq `openai/gpt-oss-120b` for the planned answer generator. Use local private storage during development behind the same storage adapter. Use durable MongoDB job records and a separate worker process initially; move to a dedicated queue if measured load requires it. Provider quotas can change and must be checked against the account before deployment.
 
 ## 2. Architecture principles
 
@@ -38,7 +38,7 @@ Logical component boundaries do not imply separate deployables for the local pro
 
 ### Implemented local slice
 
-The current app performs upload, extraction, cleaning, parent/child chunking, and MongoDB persistence synchronously in the Next.js route. When configured, the server embeds child passages through OpenAI and indexes them in Qdrant; search loads their larger parent context from MongoDB. A retry endpoint and owner-scoped dense evidence search are available. The initial parent/child character targets are provisional pending question-based retrieval evaluation. The local slice does not yet implement the separate worker, sparse vectors, RRF, answer generation, or citation validation described below.
+The current app performs upload, extraction, cleaning, parent/child chunking, and MongoDB persistence synchronously in the Next.js route. When configured, the server embeds child passages through Cloudflare Workers AI BGE-M3 and indexes them in the versioned Qdrant collection; search loads their larger parent context from MongoDB. A retry/reindex endpoint and owner-scoped dense evidence search are available. The initial parent/child character targets are provisional pending question-based retrieval evaluation. The local slice does not yet implement the separate worker, sparse vectors, RRF, Groq answer generation, or citation validation described below.
 
 ## 4. High-level data flow
 

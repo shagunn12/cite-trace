@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import type { Document as MongoDocument } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { getServerSession } from "@/lib/server-session";
-import { deleteQdrantDocument, indexDocumentChunks, vectorServicesConfigured } from "@/lib/vector-index";
+import { deleteQdrantDocument, indexDocumentChunks, vectorServicesConfigured, VectorServiceError } from "@/lib/vector-index";
 
 interface StoredDocument extends MongoDocument { _id: string; ownerId: string; status: string; indexStatus?: string; collectionId?: string }
 
@@ -12,7 +12,7 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
   try { session = await getServerSession(); }
   catch { return Response.json({ error: { code: "AUTH_UNAVAILABLE", message: "Authentication is unavailable." } }, { status: 503 }); }
   if (!session) return Response.json({ error: { code: "UNAUTHORIZED", message: "Sign in to index documents." } }, { status: 401 });
-  if (!vectorServicesConfigured()) return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message: "Add the embedding and Qdrant settings to .env.local, start the services, and restart the app." } }, { status: 503 });
+  if (!vectorServicesConfigured()) return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message: "Add Cloudflare Workers AI credentials and Qdrant settings to .env.local, then restart the app." } }, { status: 503 });
 
   const { id } = await context.params;
   try {
@@ -34,9 +34,10 @@ export async function POST(_request: Request, context: { params: Promise<{ id: s
         return Response.json({ error: { code: "DOCUMENT_STATE_CHANGED", message: "The document changed while indexing. Refresh the library and retry if needed." } }, { status: 409 });
       }
       return Response.json({ data: { id, indexStatus: indexed.status, indexedCount: indexed.indexedCount } });
-    } catch {
+    } catch (error) {
       await documents.updateOne({ _id: id, ownerId: session.user.id, status: "READY", indexStatus: "INDEXING" }, { $set: { indexStatus: "FAILED", indexedAt: null, updatedAt: new Date() } }).catch(() => undefined);
-      return Response.json({ error: { code: "INDEXING_FAILED", message: "The document could not be indexed. Check the OpenAI and Qdrant services, then retry." } }, { status: 503 });
+      const message = error instanceof VectorServiceError ? error.message : "The document could not be indexed. Check Cloudflare Workers AI and Qdrant, then retry.";
+      return Response.json({ error: { code: "INDEXING_FAILED", message } }, { status: 503 });
     }
   } catch {
     return Response.json({ error: { code: "SERVICE_UNAVAILABLE", message: "Document indexing is temporarily unavailable." } }, { status: 503 });

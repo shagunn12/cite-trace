@@ -7,10 +7,8 @@ const globalForMongo = globalThis as typeof globalThis & { citeTraceMongo?: Prom
 async function getMongoClient() {
   if (!globalForMongo.citeTraceMongo) {
     const client = new MongoClient(uri!, {
-      connectTimeoutMS: 5_000,
-      serverSelectionTimeoutMS: 5_000,
-      socketTimeoutMS: 5_000,
-      waitQueueTimeoutMS: 5_000,
+      connectTimeoutMS: 15_000,
+      serverSelectionTimeoutMS: 15_000,
     });
     const connection = client.connect().catch((error: unknown) => {
       if (globalForMongo.citeTraceMongo === connection) {

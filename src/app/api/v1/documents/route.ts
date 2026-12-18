@@ -5,10 +5,13 @@ import { chunkPages, cleanExtractedPages, getFileType, MAX_UPLOAD_BYTES, safeDis
 import { getDatabase } from "@/lib/mongodb";
 import type { Document as MongoDocument } from "mongodb";
 import { connection } from "next/server";
-import { deleteQdrantDocument, indexDocumentChunks, vectorServicesConfigured } from "@/lib/vector-index";
+import { deleteQdrantDocument, indexDocumentChunks, vectorServicesConfigured, VectorServiceError } from "@/lib/vector-index";
 interface AppDbDocument extends MongoDocument { _id: string }
 const MAX_BATCH_BYTES = 100 * 1024 * 1024;
 const MAX_MULTIPART_BODY_BYTES = MAX_BATCH_BYTES + 1024 * 1024;
+type IngestionStage = "extracting" | "cleaning" | "chunking" | "saving" | "indexing";
+type UploadDocumentResult = Awaited<ReturnType<typeof ingestOne>>;
+type UploadResult = { fileName: string; ok: true; document: UploadDocumentResult } | { fileName: string; ok: false; error: { code: string; message: string } };
 
 export async function GET() {
   await connection();
@@ -50,13 +53,51 @@ export async function POST(request: Request) {
   if (files.length > 10) return Response.json({ error: { code: "TOO_MANY_FILES", message: "Upload up to 10 files at a time." } }, { status: 400 });
   const totalBytes = files.reduce((sum, file) => sum + file.size, 0);
   if (totalBytes > MAX_BATCH_BYTES) return Response.json({ error: { code: "BATCH_TOO_LARGE", message: "A batch can contain up to 100 MiB total." } }, { status: 413 });
-  const results = [];
-  for (const item of files) {
-    try { results.push({ fileName: safeDisplayName(item.name), ok: true, document: await ingestOne(item, session.user.id) }); }
-    catch (error) { results.push({ fileName: safeDisplayName(item.name), ok: false, error: uploadError(error) }); }
-  }
-  const succeeded = results.filter((result) => result.ok).length;
-  return Response.json({ data: { results, succeeded, failed: results.length - succeeded } }, { status: succeeded === results.length ? 201 : succeeded ? 207 : 422 });
+  const ownerId = session.user.id;
+  const encoder = new TextEncoder();
+  let disconnected = false;
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      const emit = (event: Record<string, unknown>) => {
+        if (disconnected) return;
+        try { controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`)); }
+        catch { disconnected = true; }
+      };
+
+      void (async () => {
+        const results: UploadResult[] = [];
+        for (const [fileIndex, item] of files.entries()) {
+          const fileName = safeDisplayName(item.name);
+          try {
+            const document = await ingestOne(item, ownerId, (stage) => {
+              emit({ type: "stage", fileIndex, fileName, stage, total: files.length });
+            });
+            const result: UploadResult = { fileName, ok: true, document };
+            results.push(result);
+            emit({ type: "file-result", fileIndex, result });
+          } catch (error) {
+            const result: UploadResult = { fileName, ok: false, error: uploadError(error) };
+            results.push(result);
+            emit({ type: "file-result", fileIndex, result });
+          }
+        }
+        const succeeded = results.filter((result) => result.ok).length;
+        emit({ type: "complete", data: { results, succeeded, failed: results.length - succeeded } });
+        if (!disconnected) controller.close();
+      })().catch((error: unknown) => {
+        if (!disconnected) controller.error(error);
+      });
+    },
+    cancel() { disconnected = true; },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+    },
+  });
 }
 
 async function readBodyWithLimit(request: Request, maxBytes: number): Promise<Uint8Array> {
@@ -82,7 +123,7 @@ async function readBodyWithLimit(request: Request, maxBytes: number): Promise<Ui
   return body;
 }
 
-async function ingestOne(item: File, ownerId: string) {
+async function ingestOne(item: File, ownerId: string, onStage: (stage: IngestionStage) => void) {
   if (item.size > MAX_UPLOAD_BYTES) throw new UploadFailure("FILE_TOO_LARGE", "Files must be 20 MiB or smaller.", 413);
   const type = getFileType(item.name);
   if (!type) throw new UploadFailure("UNSUPPORTED_FILE_TYPE", "Upload a PDF, DOCX, Markdown, or TXT file.", 415);
@@ -94,15 +135,19 @@ async function ingestOne(item: File, ownerId: string) {
   let indexMayExist = false;
   const now = new Date();
   try {
+    onStage("extracting");
     const sourcePages = await verifyAndExtract(bytes, type.extension);
+    onStage("cleaning");
     const cleaned = cleanExtractedPages(sourcePages);
     const extractedPages = cleaned.pages.filter((page) => page.text.length > 0);
+    onStage("chunking");
     const chunked = chunkPages(extractedPages);
     const parents = chunked.parents;
     const chunks = chunked.children;
     const stored = await storeOriginal(ownerId, documentId, filename, bytes);
     absolutePath = stored.absolutePath;
     database = await getDatabase();
+    onStage("saving");
     const doc = {
       _id: documentId, ownerId, collectionId: "default", originalName: filename,
       mediaType: type.mediaType, extension: type.extension, byteSize: bytes.length,
@@ -117,18 +162,23 @@ async function ingestOne(item: File, ownerId: string) {
     if (parents.length) await database.collection<AppDbDocument>("document_parent_chunks").insertMany(parents.map((parent) => ({ ...parent, _id: `${documentId}:parent:${parent.index}`, documentId, ownerId, createdAt: now })));
     if (chunks.length) await database.collection<AppDbDocument>("document_chunks").insertMany(chunks.map((chunk) => ({ ...chunk, _id: `${documentId}:${chunk.index}`, parentId: `${documentId}:parent:${chunk.parentIndex}`, documentId, ownerId, createdAt: now })));
     let indexStatus = "PENDING";
+    let indexError: string | null = null;
     if (vectorServicesConfigured()) {
+      onStage("indexing");
       indexMayExist = true;
       const claim = await database.collection<AppDbDocument>("documents").updateOne({ _id: documentId, ownerId, status: "READY" }, { $set: { indexStatus: "INDEXING", updatedAt: new Date() } });
       if (claim.modifiedCount !== 1) throw new Error("DOCUMENT_STATE_CHANGED");
       try {
         const indexed = await indexDocumentChunks(database, { _id: documentId, ownerId, collectionId: "default" });
         indexStatus = indexed.status;
-      } catch { indexStatus = "FAILED"; }
+      } catch (error) {
+        indexStatus = "FAILED";
+        indexError = error instanceof VectorServiceError ? error.message : "Indexing failed. Retry from the document list.";
+      }
       const completed = await database.collection<AppDbDocument>("documents").updateOne({ _id: documentId, ownerId, status: "READY", indexStatus: "INDEXING" }, { $set: { indexStatus, indexedAt: indexStatus === "READY" ? new Date() : null, updatedAt: new Date() } });
       if (completed.modifiedCount !== 1) throw new Error("DOCUMENT_STATE_CHANGED");
     }
-    return { id: documentId, fileName: filename, extension: type.extension, byteSize: bytes.length, status: "READY", indexStatus, parentChunkCount: parents.length, chunkCount: chunks.length, pageCount: doc.pageCount, createdAt: now.toISOString() };
+    return { id: documentId, fileName: filename, extension: type.extension, byteSize: bytes.length, status: "READY", indexStatus, indexError, parentChunkCount: parents.length, chunkCount: chunks.length, pageCount: doc.pageCount, createdAt: now.toISOString() };
   } catch (error) {
     if (indexMayExist) await deleteQdrantDocument(documentId, ownerId).catch(() => undefined);
     if (database) {

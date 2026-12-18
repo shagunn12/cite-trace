@@ -37,10 +37,9 @@ export const authConfigurationReady = Boolean(
 );
 
 const mongoClient = new MongoClient(mongoUri ?? "mongodb://127.0.0.1:27017", {
-  connectTimeoutMS: 5_000,
-  serverSelectionTimeoutMS: 5_000,
-  socketTimeoutMS: 5_000,
-  waitQueueTimeoutMS: 5_000,
+  connectTimeoutMS: 15_000,
+  serverSelectionTimeoutMS: 15_000,
+  socketTimeoutMS: 20_000,
 });
 const database = mongoClient.db(mongoDatabase);
 

@@ -8,6 +8,7 @@ export function IndexDocumentButton({ documentId, status, compact = false }: { d
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const searchable = status === "READY";
+  const stale = status === "STALE";
   const indexing = status === "INDEXING" || busy;
 
   async function indexDocument() {
@@ -27,11 +28,11 @@ export function IndexDocumentButton({ documentId, status, compact = false }: { d
   }
 
   return <div className={`index-document-control${compact ? " compact" : ""}`} aria-busy={indexing}>
-    {indexing ? <span className="shimmer-block index-status-shimmer" role="status" aria-label="Indexing document"><span className="sr-only">Indexing document</span></span> : <span className={`status-badge ${searchable ? "ready" : status === "FAILED" ? "failed" : "processing"}`}>
-      {searchable ? "Searchable" : status === "FAILED" ? "Index failed" : "Needs indexing"}
+    {indexing ? <span className="indexing-progress" role="status" aria-label="Indexing document"><b>Indexing…</b><span className="progress-track" aria-hidden="true"><span /></span></span> : <span className={`status-badge ${searchable ? "ready" : status === "FAILED" ? "failed" : "processing"}`}>
+      {searchable ? "Searchable" : status === "FAILED" ? "Index failed" : stale ? "Reindex needed" : "Needs indexing"}
     </span>}
     {!searchable && !indexing && <button className="button secondary" type="button" disabled={busy} onClick={indexDocument}>
-      {status === "FAILED" ? "Retry index" : "Index"}
+      {status === "FAILED" ? "Retry index" : stale ? "Reindex" : "Index"}
     </button>}
     {error && <span className="index-error" role="alert">{error}</span>}
   </div>;
