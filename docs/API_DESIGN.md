@@ -1,12 +1,12 @@
 # CiteTrace — API Design
 
-**Status:** Initial contract draft  
-**Last updated:** 2026-12-17
+**Status:** Proposed V1 contracts with a partially implemented local API slice
+**Last updated:** 2026-12-18
 **Related documents:** [PRD.md](PRD.md) · [SYSTEM_DESIGN_ARCHITECTURE.md](SYSTEM_DESIGN_ARCHITECTURE.md) · [DATABASE_DESIGN.md](DATABASE_DESIGN.md)
 
 ## 1. Purpose and conventions
 
-This document proposes the V1 HTTP API for CiteTrace. The Next.js server owns application routes and authentication integration. Better Auth exposes its own auth endpoints; application resources use the `/api/v1` prefix. The document upload/list slice is implemented; other endpoints remain a draft.
+This document describes the proposed V1 HTTP API and identifies the local routes already implemented. The Next.js server owns application routes and authentication integration. Better Auth exposes its own auth endpoints; application resources use the `/api/v1` prefix. Local upload/list/delete, reindex, dense search, and grounded answer generation are implemented. Collection CRUD, durable query resources, hosted uploads, and worker operations remain proposals.
 
 - Base path: `/api/v1`
 - Content type: JSON except multipart upload requests, direct object-storage uploads, and the local document-processing NDJSON stream.
@@ -211,7 +211,7 @@ After ownership validation, return a short-lived redirect or a short-lived signe
 
 ## 6. Question answering
 
-Evidence retrieval currently stops before this stage. The endpoint below remains a proposed future contract; it is not implemented by the dense search route.
+The local app currently performs dense retrieval and grounded answer generation synchronously through `POST /api/v1/search`, documented above. The collection-scoped query resource below is a proposed hosted contract; it adds persistent query IDs, collection routing, and a richer citation shape that the local endpoint does not yet implement.
 
 ### `POST /collections/:collectionId/queries`
 

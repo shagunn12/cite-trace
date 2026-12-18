@@ -1,7 +1,7 @@
 # CiteTrace — Product Status
 
 **Current stage:** Local UI, authentication, upload, cleaning, hierarchical chunking, dense retrieval, grounded answer generation, and a month-grouped document library are implemented in code. External service availability and end-to-end behavior still need verification.
-**Next milestone:** Validate the complete upload-to-answer flow and Library interactions with a small question set; use the results to tune retrieval before adding sparse search and RRF.
+**Next milestone:** Run the initial manual RAG baseline in [docs/evaluation/README.md](docs/evaluation/README.md) against the matching indexed IoT notes; record retrieval hits, answer correctness, and citation support before tuning dense retrieval or adding sparse search and RRF.
 **Deployment target:** Vercel after local validation.  
 **Last updated:** 2026-12-18
 
@@ -10,8 +10,15 @@
 ### 2026-12-18 — Group uploaded documents in the Library
 
 - Added an authenticated Library page that groups the signed-in user's documents by upload month and supports filename filtering.
-- Kept document preview, indexing/retry, and deletion actions available from each Library row.
+- Kept document preview, indexing/retry, and deletion actions available from each Library row; each resource lookup is owner-scoped.
+- Streamed request-time MongoDB content behind a Library skeleton and added an explicit session check before the owner-scoped query.
 - The Library route and its live MongoDB behavior still need end-to-end verification.
+
+### 2026-12-18 — Prepare the first RAG evaluation baseline
+
+- Added a five-question seed set grounded in the GPS passage excerpt used during manual QA, with stable text anchors instead of version-specific chunk IDs.
+- Added a manual protocol to record top-eight retrieval hits separately from answer correctness and citation support.
+- The source file/version must be confirmed in the local Library before scoring; no baseline results have been recorded yet.
 
 ### 2026-12-18 — Grounded answers with source links
 
@@ -134,21 +141,22 @@
 | RAG ingestion and dense retrieval | Implemented in code; end-to-end verification pending | Parsing, cleaning, parent-child chunking, Cloudflare Workers AI embeddings, Qdrant indexing/retry, and owner-scoped dense passage search. External service availability was not rechecked in this change. |
 | Grounded answer generation and citation rank validation | Implemented in code; end-to-end verification pending | Groq answers from retrieved evidence; citation links target returned passages. Claim-level citation support still needs evaluation. |
 | Sparse retrieval and RRF | Not started | Current search uses dense Qdrant retrieval only. |
-| Evaluation dataset and harness | Not started | Quality targets and baseline remain open. |
+| Manual RAG evaluation seed | Prepared; baseline pending | Five labeled GPS questions and a scoring protocol are in [docs/evaluation/](docs/evaluation/); verify the source version and run against the local app. |
+| Automated evaluation harness | Not started | Add after the manual baseline confirms the dataset and scoring rules. |
 | Hosted deployment | Not started | Vercel is the target; hosting path not yet verified. |
 
 ## Backlog
 
 | Priority | Work item | Status |
 | --- | --- | --- |
-| P0 | Review PRD scope and settle signup, collections, file limits, OCR, and query-history behavior. | Planned |
-| P0 | Configure storage adapter for local files and Cloudflare R2; select ingestion worker hosting and sparse encoder; verify proposed embedding/generator models and pricing. | Planned |
-| P0 | Define local environment and app skeleton with server-only configuration. | Planned |
-| P1 | Verify Better Auth against configured MongoDB; implement owner-scoped application collections/documents. | In progress |
-| P1 | Verify local authenticated upload, embedding, Qdrant indexing, retry, search, and deletion against live services. | Ready for end-to-end verification with configured services |
-| P1 | Build question/evidence evaluation set; compare token-sized parent/child configurations and select a measured default. | Planned; current character targets are provisional |
-| P1 | Add lexical retrieval and Reciprocal Rank Fusion; measure dense, sparse, and hybrid retrieval. | Planned |
-| P1 | Verify grounded answer generation, citation links, and insufficient-evidence behavior against a representative question set. | Planned; implementation is in place, provider and answer quality checks remain |
-| P1 | Create evaluation corpus, harness, and baseline quality report. | Planned |
+| P0 | Review PRD scope and settle signup, collections, file limits, OCR, and query-history behavior. | Planned; open product decisions remain |
+| P0 | Configure hosted storage adapter, ingestion worker, and provider choices for deployment. | Planned; local private storage is active; R2 and worker are not configured |
+| P0 | Define local environment and Next.js application foundation. | Complete |
+| P1 | Verify Better Auth sessions and owner-scoped document operations against configured MongoDB. | Implementation complete; live database verification pending |
+| P1 | Verify authenticated upload, indexing, search, deletion, and Library interactions against live services. | Pending end-to-end verification |
+| P1 | Run the five-question manual evaluation seed; record retrieval hit@8, answer correctness, and citation support. | Dataset and protocol prepared; baseline not run |
+| P1 | Tune dense retrieval and parent/child chunk sizes using the baseline. | Pending baseline; current character targets are provisional |
+| P1 | Add lexical retrieval and Reciprocal Rank Fusion; compare dense, sparse, and hybrid results. | Planned after the dense baseline |
+| P1 | Build an automated evaluation harness and baseline report. | Planned after manual scoring rules are confirmed |
 | P2 | Add reranking if evaluation shows a worthwhile improvement. | Planned |
 | P2 | Harden operations, privacy/deletion, monitoring, and verify Vercel plus worker deployment. | Planned |
