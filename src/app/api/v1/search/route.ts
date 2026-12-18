@@ -2,10 +2,10 @@ import { connection } from "next/server";
 import { MongoError, type Document as MongoDocument } from "mongodb";
 import { getDatabase } from "@/lib/mongodb";
 import { getServerSession } from "@/lib/server-session";
-import { EMBEDDING_MODEL, QDRANT_COLLECTION, searchQdrant, VectorConfigError, VectorServiceError, vectorServicesConfigured } from "@/lib/vector-index";
+import { EMBEDDING_MODEL, QDRANT_COLLECTION, RRF_RANK_CONSTANT, RETRIEVAL_CANDIDATE_LIMIT, SPARSE_ENCODER, searchQdrant, VectorConfigError, VectorServiceError, embeddingServiceConfigured, qdrantServiceConfigured, type RetrievalMode } from "@/lib/vector-index";
 import { AnswerGenerationError, generateGroundedAnswer, type AnswerGenerationErrorCode, type GroundedAnswer } from "@/lib/answer-generation";
 
-interface SearchableDocument extends MongoDocument { _id: string; originalName: string; extension: string; ownerId: string; status: string; indexStatus: string; embeddingModel?: string; vectorCollection?: string }
+interface SearchableDocument extends MongoDocument { _id: string; originalName: string; extension: string; ownerId: string; status: string; indexStatus: string; embeddingModel?: string; vectorCollection?: string; sparseEncoder?: string }
 interface ParentPassage extends MongoDocument { _id: string; documentId: string; ownerId: string; text: string }
 
 export async function POST(request: Request) {
@@ -24,9 +24,13 @@ export async function POST(request: Request) {
     return Response.json({ error: { code: "INVALID_JSON", message: "Send a valid JSON request." } }, { status: 400 });
   }
   if (!input || typeof input !== "object" || Array.isArray(input)) return Response.json({ error: { code: "INVALID_REQUEST", message: "Send a question and optional document IDs." } }, { status: 400 });
-  const body = input as { question?: unknown; documentIds?: unknown };
+  const body = input as { question?: unknown; documentIds?: unknown; retrievalMode?: unknown; includeAnswer?: unknown };
   const question = typeof body.question === "string" ? body.question.trim() : "";
   if (!question || question.length > 2000) return Response.json({ error: { code: "INVALID_QUESTION", message: "Enter a question of 1 to 2,000 characters." } }, { status: 400 });
+  const retrievalMode = body.retrievalMode ?? "hybrid";
+  if (retrievalMode !== "dense" && retrievalMode !== "sparse" && retrievalMode !== "hybrid") return Response.json({ error: { code: "INVALID_RETRIEVAL_MODE", message: "Choose dense, sparse, or hybrid retrieval." } }, { status: 400 });
+  if (body.includeAnswer !== undefined && typeof body.includeAnswer !== "boolean") return Response.json({ error: { code: "INVALID_ANSWER_OPTION", message: "includeAnswer must be true or false." } }, { status: 400 });
+  const includeAnswer = body.includeAnswer !== false;
 
   let requestedIds: string[] | undefined;
   if (body.documentIds !== undefined) {
@@ -36,17 +40,22 @@ export async function POST(request: Request) {
     requestedIds = [...new Set(body.documentIds as string[])];
   }
 
-  if (!vectorServicesConfigured()) return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message: "Dense search needs CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, and QDRANT_URL in .env.local. Make sure Qdrant is running, then restart the app." } }, { status: 503 });
+  if (!qdrantServiceConfigured() || (retrievalMode !== "sparse" && !embeddingServiceConfigured())) {
+    const message = retrievalMode === "sparse"
+      ? "Sparse search needs QDRANT_URL in .env.local. Make sure Qdrant is running, then restart the app."
+      : "Dense and hybrid search need CLOUDFLARE_ACCOUNT_ID, CLOUDFLARE_API_TOKEN, and QDRANT_URL in .env.local. Make sure the services are running, then restart the app.";
+    return Response.json({ error: { code: "VECTOR_SERVICES_NOT_CONFIGURED", message } }, { status: 503 });
+  }
 
   try {
     const db = await getDatabase();
-    const filter = { ownerId: session.user.id, status: "READY", indexStatus: "READY", embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION, ...(requestedIds ? { _id: { $in: requestedIds } } : {}) };
+    const filter = { ownerId: session.user.id, status: "READY", indexStatus: "READY", embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION, sparseEncoder: SPARSE_ENCODER, ...(requestedIds ? { _id: { $in: requestedIds } } : {}) };
     const documents = await db.collection<SearchableDocument>("documents").find(filter, { projection: { originalName: 1, extension: 1 } }).toArray();
     if (requestedIds && documents.length !== requestedIds.length) return Response.json({ error: { code: "DOCUMENTS_NOT_SEARCHABLE", message: "One or more selected documents are unavailable or not indexed." } }, { status: 404 });
     if (!documents.length) return Response.json({ error: { code: "NO_INDEXED_DOCUMENTS", message: "Index a document before searching your evidence." } }, { status: 409 });
 
     const docsById = new Map(documents.map((document) => [document._id, document]));
-    const hits = await searchQdrant(db, { ownerId: session.user.id, question, documentIds: documents.map((document) => document._id), limit: 8 });
+    const hits = await searchQdrant({ ownerId: session.user.id, question, documentIds: documents.map((document) => document._id), limit: 8, retrievalMode: retrievalMode as RetrievalMode });
     const parentIds = [...new Set(hits.map((hit) => hit.parentId).filter((id): id is string => Boolean(id)))];
     const parents = parentIds.length ? await db.collection<ParentPassage>("document_parent_chunks").find({
       _id: { $in: parentIds }, ownerId: session.user.id, documentId: { $in: documents.map((document) => document._id) },
@@ -65,9 +74,9 @@ export async function POST(request: Request) {
 
     let answer: GroundedAnswer | null = null;
     let answerError: { code: AnswerGenerationErrorCode | "GENERATION_UNAVAILABLE"; message: string } | null = null;
-    if (!results.length) {
+    if (includeAnswer && !results.length) {
       answer = { text: "I couldn’t find relevant passages in the indexed documents, so I can’t answer this from your sources yet.", insufficientEvidence: true, citations: [] };
-    } else {
+    } else if (includeAnswer) {
       try {
         answer = await generateGroundedAnswer(question, results);
       } catch (error) {
@@ -80,7 +89,11 @@ export async function POST(request: Request) {
       }
     }
 
-    return Response.json({ data: { mode: "dense_vector", answer, answerError, results } });
+    return Response.json({ data: {
+      mode: retrievalMode === "hybrid" ? "hybrid_rrf" : retrievalMode === "sparse" ? "sparse_bm25" : "dense_vector",
+      fusion: retrievalMode === "hybrid" ? { method: "RRF", rankConstant: RRF_RANK_CONSTANT, candidateLimit: RETRIEVAL_CANDIDATE_LIMIT } : null,
+      answer, answerError, results,
+    } });
   } catch (error) {
     const errorName = error instanceof Error ? error.name : "UnknownError";
     const errorCode = error && typeof error === "object" && "code" in error && typeof error.code === "string" ? error.code : undefined;

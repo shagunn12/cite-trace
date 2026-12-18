@@ -5,18 +5,43 @@ export const EMBEDDING_PROVIDER = "Cloudflare Workers AI";
 export const EMBEDDING_MODEL = (process.env.CLOUDFLARE_EMBEDDING_MODEL ?? "@cf/baai/bge-m3").trim();
 export const EMBEDDING_DIMENSIONS = 1024;
 export const QDRANT_COLLECTION = (process.env.QDRANT_COLLECTION ?? "citetrace_chunks_bge_m3_v1").trim();
+export const SPARSE_ENCODER = "qdrant/bm25";
+export const SPARSE_VECTOR_NAME = "bm25";
+export const RRF_RANK_CONSTANT = 60;
+export const RETRIEVAL_CANDIDATE_LIMIT = 40;
 const LEGACY_QDRANT_COLLECTION = "citetrace_chunks_v1";
+
+export type RetrievalMode = "dense" | "sparse" | "hybrid";
+
+export type VectorSearchHit = {
+  text: string;
+  documentId: string;
+  chunkId: string;
+  parentId: string | null;
+  chunkIndex: number | null;
+  pageStart: unknown;
+  pageEnd: unknown;
+  headingPath: unknown[];
+};
 
 export class VectorConfigError extends Error {}
 export class VectorServiceError extends Error {}
 
-export function currentIndexStatus(document: { indexStatus?: string; embeddingModel?: string; vectorCollection?: string }) {
-  if (document.indexStatus === "READY" && (document.embeddingModel !== EMBEDDING_MODEL || document.vectorCollection !== QDRANT_COLLECTION)) return "STALE";
+export function currentIndexStatus(document: { indexStatus?: string; embeddingModel?: string; vectorCollection?: string; sparseEncoder?: string }) {
+  if (document.indexStatus === "READY" && (document.embeddingModel !== EMBEDDING_MODEL || document.vectorCollection !== QDRANT_COLLECTION || document.sparseEncoder !== SPARSE_ENCODER)) return "STALE";
   return document.indexStatus;
 }
 
 export function vectorServicesConfigured() {
-  return Boolean(process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim() && process.env.QDRANT_URL?.trim());
+  return embeddingServiceConfigured() && qdrantServiceConfigured();
+}
+
+export function embeddingServiceConfigured() {
+  return Boolean(process.env.CLOUDFLARE_ACCOUNT_ID?.trim() && process.env.CLOUDFLARE_API_TOKEN?.trim());
+}
+
+export function qdrantServiceConfigured() {
+  return Boolean(process.env.QDRANT_URL?.trim());
 }
 
 function validateEmbeddingConfig() {
@@ -99,13 +124,26 @@ export async function ensureQdrantCollection() {
   try { response = await fetch(`${url}/collections/${name}`, { headers, signal: AbortSignal.timeout(10_000) }); }
   catch { throw new VectorServiceError("Qdrant could not be reached."); }
   if (response.ok) {
-    const collection = await response.json() as { result?: { config?: { params?: { vectors?: { size?: number } | Record<string, { size?: number }> } } } };
-    const vectors = collection.result?.config?.params?.vectors;
+    const collection = await response.json() as { result?: { config?: { params?: { vectors?: { size?: number } | Record<string, { size?: number }>; sparse_vectors?: Record<string, { modifier?: string }> } } } };
+    const params = collection.result?.config?.params;
+    const vectors = params?.vectors;
     const dimension = vectors && "size" in vectors ? vectors.size : undefined;
     if (dimension !== EMBEDDING_DIMENSIONS) throw new VectorServiceError("The configured Qdrant collection does not match the embedding dimensions.");
+    if (params?.sparse_vectors?.[SPARSE_VECTOR_NAME]?.modifier !== "idf") {
+      await qdrantRequest(`/collections/${name}/vectors/${encodeURIComponent(SPARSE_VECTOR_NAME)}`, {
+        method: "PUT",
+        body: JSON.stringify({ sparse: { modifier: "idf" } }),
+      });
+    }
   } else {
     if (response.status !== 404) throw new VectorServiceError(`Qdrant returned HTTP ${response.status}.`);
-    await qdrantRequest(`/collections/${name}`, { method: "PUT", body: JSON.stringify({ vectors: { size: EMBEDDING_DIMENSIONS, distance: "Cosine" } }) });
+    await qdrantRequest(`/collections/${name}`, {
+      method: "PUT",
+      body: JSON.stringify({
+        vectors: { size: EMBEDDING_DIMENSIONS, distance: "Cosine" },
+        sparse_vectors: { [SPARSE_VECTOR_NAME]: { modifier: "idf" } },
+      }),
+    });
   }
   for (const fieldName of ["ownerId", "documentId"]) {
     await qdrantRequest(`/collections/${name}/index?wait=true`, {
@@ -133,23 +171,30 @@ export async function indexDocumentChunks(db: Db, document: { _id: string; owner
     return [headings, String(chunk.text)].filter(Boolean).join("\n\n");
   }));
   await ensureQdrantCollection();
-  const points = chunks.map((chunk, i) => ({
-    id: pointId(document._id, String(chunk._id)),
-    vector: vectors[i],
-    payload: {
-      ownerId: document.ownerId, collectionId: document.collectionId,
-      documentId: document._id, chunkId: String(chunk._id), chunkIndex: chunk.index,
-      parentId: typeof chunk.parentId === "string" ? chunk.parentId : null,
-      pageStart: chunk.pageStart ?? null, pageEnd: chunk.pageEnd ?? null,
-      headingPath: chunk.headingPath ?? [], text: chunk.text,
-    },
-  }));
+  const points = chunks.map((chunk, i) => {
+    const headings = Array.isArray(chunk.headingPath) ? chunk.headingPath.map(String).join(" > ") : "";
+    const text = String(chunk.text);
+    return {
+      id: pointId(document._id, String(chunk._id)),
+      vector: {
+        "": vectors[i],
+        [SPARSE_VECTOR_NAME]: { text: [headings, text].filter(Boolean).join("\n\n"), model: SPARSE_ENCODER },
+      },
+      payload: {
+        ownerId: document.ownerId, collectionId: document.collectionId,
+        documentId: document._id, chunkId: String(chunk._id), chunkIndex: chunk.index,
+        parentId: typeof chunk.parentId === "string" ? chunk.parentId : null,
+        pageStart: chunk.pageStart ?? null, pageEnd: chunk.pageEnd ?? null,
+        headingPath: chunk.headingPath ?? [], text,
+      },
+    };
+  });
   try {
     for (let offset = 0; offset < points.length; offset += 128) {
       await qdrantRequest(`/collections/${encodeURIComponent(QDRANT_COLLECTION)}/points?wait=true`, { method: "PUT", body: JSON.stringify({ points: points.slice(offset, offset + 128) }) });
     }
-    await db.collection("document_chunks").updateMany({ documentId: document._id, ownerId: document.ownerId }, { $set: { embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION } });
-    await db.collection("documents").updateOne({ _id: document._id, ownerId: document.ownerId }, { $set: { embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION } });
+    await db.collection("document_chunks").updateMany({ documentId: document._id, ownerId: document.ownerId }, { $set: { embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION, sparseEncoder: SPARSE_ENCODER } });
+    await db.collection("documents").updateOne({ _id: document._id, ownerId: document.ownerId }, { $set: { embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION, sparseEncoder: SPARSE_ENCODER } });
   } catch (error) {
     await deleteQdrantPointsFromCollection(QDRANT_COLLECTION, document._id, document.ownerId).catch(() => undefined);
     throw error;
@@ -157,19 +202,68 @@ export async function indexDocumentChunks(db: Db, document: { _id: string; owner
   return { status: "READY" as const, indexedCount: points.length };
 }
 
-export async function searchQdrant(db: Db, input: { ownerId: string; question: string; documentIds?: string[]; limit?: number }) {
-  const [vector] = await embedTexts([input.question]);
+export async function searchQdrant(input: { ownerId: string; question: string; documentIds?: string[]; limit?: number; retrievalMode?: RetrievalMode }) {
+  const mode = input.retrievalMode ?? "hybrid";
+  const limit = Math.max(1, Math.min(input.limit ?? 8, 50));
+  const candidateLimit = Math.max(limit, RETRIEVAL_CANDIDATE_LIMIT);
   await ensureQdrantCollection();
   const must: Array<Record<string, unknown>> = [{ key: "ownerId", match: { value: input.ownerId } }];
   if (input.documentIds?.length) must.push({ key: "documentId", match: { any: input.documentIds } });
-  const result = await qdrantRequest<{ result?: { points?: Array<{ id: string | number; score: number; payload?: Record<string, unknown> }> } | Array<{ id: string | number; score: number; payload?: Record<string, unknown> }> }>(`/collections/${encodeURIComponent(QDRANT_COLLECTION)}/points/query`, {
+  const filter = { must };
+  const densePromise = mode === "sparse" ? Promise.resolve([]) : embedTexts([input.question]).then(([vector]) =>
+    queryQdrant({ query: vector, limit: candidateLimit, with_payload: true, filter }));
+  const sparsePromise = mode === "dense" ? Promise.resolve([]) : queryQdrant({
+    query: { text: input.question, model: SPARSE_ENCODER },
+    using: SPARSE_VECTOR_NAME,
+    limit: candidateLimit,
+    with_payload: true,
+    filter,
+    params: { idf: { corpus: { must: [{ key: "ownerId", match: { value: input.ownerId } }] } } },
+  });
+  const [denseHits, sparseHits] = await Promise.all([densePromise, sparsePromise]);
+  if (mode === "dense") return denseHits.slice(0, limit);
+  if (mode === "sparse") return sparseHits.slice(0, limit);
+  return reciprocalRankFusion(denseHits, sparseHits, limit);
+}
+
+export async function compareQdrantModes(input: { ownerId: string; questions: string[]; documentIds: string[]; limit?: number }) {
+  const limit = Math.max(1, Math.min(input.limit ?? 8, 50));
+  const candidateLimit = Math.max(limit, RETRIEVAL_CANDIDATE_LIMIT);
+  const embeddings = await embedTexts(input.questions);
+  await ensureQdrantCollection();
+  const comparisons: Array<{ dense: VectorSearchHit[]; sparse: VectorSearchHit[]; hybrid: VectorSearchHit[] }> = [];
+
+  for (let offset = 0; offset < input.questions.length; offset += 4) {
+    const batch = input.questions.slice(offset, offset + 4);
+    const batchResults = await Promise.all(batch.map(async (question, batchIndex) => {
+      const ownerFilter = { key: "ownerId", match: { value: input.ownerId } };
+      const filter = { must: [ownerFilter, { key: "documentId", match: { any: input.documentIds } }] };
+      const [dense, sparse] = await Promise.all([
+        queryQdrant({ query: embeddings[offset + batchIndex], limit: candidateLimit, with_payload: true, filter }),
+        queryQdrant({
+          query: { text: question, model: SPARSE_ENCODER },
+          using: SPARSE_VECTOR_NAME,
+          limit: candidateLimit,
+          with_payload: true,
+          filter,
+          params: { idf: { corpus: { must: [ownerFilter, { key: "documentId", match: { any: input.documentIds } }] } } },
+        }),
+      ]);
+      return { dense: dense.slice(0, limit), sparse: sparse.slice(0, limit), hybrid: reciprocalRankFusion(dense, sparse, limit) };
+    }));
+    comparisons.push(...batchResults);
+  }
+  return comparisons;
+}
+
+async function queryQdrant(body: Record<string, unknown>): Promise<VectorSearchHit[]> {
+  const result = await qdrantRequest<{ result?: { points?: Array<{ score: number; payload?: Record<string, unknown> }> } | Array<{ score: number; payload?: Record<string, unknown> }> }>(`/collections/${encodeURIComponent(QDRANT_COLLECTION)}/points/query`, {
     method: "POST",
-    body: JSON.stringify({ query: vector, limit: input.limit ?? 8, with_payload: true, filter: { must } }),
+    body: JSON.stringify(body),
   });
   const points = Array.isArray(result.result) ? result.result : result.result?.points;
   if (!Array.isArray(points)) throw new VectorServiceError("Qdrant returned an unexpected search response.");
   return points.map((point) => ({
-    score: point.score,
     text: typeof point.payload?.text === "string" ? point.payload.text : "",
     documentId: String(point.payload?.documentId ?? ""),
     chunkId: String(point.payload?.chunkId ?? ""),
@@ -179,6 +273,23 @@ export async function searchQdrant(db: Db, input: { ownerId: string; question: s
     pageEnd: point.payload?.pageEnd ?? null,
     headingPath: Array.isArray(point.payload?.headingPath) ? point.payload.headingPath : [],
   }));
+}
+
+export function reciprocalRankFusion(denseHits: VectorSearchHit[], sparseHits: VectorSearchHit[], limit: number) {
+  const fused = new Map<string, { hit: VectorSearchHit; score: number; denseRank: number; sparseRank: number }>();
+  for (const [hits, branch] of [[denseHits, "denseRank"], [sparseHits, "sparseRank"]] as const) {
+    hits.forEach((hit, index) => {
+      const key = `${hit.documentId}:${hit.chunkId}`;
+      const existing = fused.get(key) ?? { hit, score: 0, denseRank: Number.POSITIVE_INFINITY, sparseRank: Number.POSITIVE_INFINITY };
+      existing.score += 1 / (RRF_RANK_CONSTANT + index + 1);
+      existing[branch] = index + 1;
+      fused.set(key, existing);
+    });
+  }
+  return [...fused.values()]
+    .sort((a, b) => b.score - a.score || a.denseRank - b.denseRank || a.sparseRank - b.sparseRank || a.hit.chunkId.localeCompare(b.hit.chunkId))
+    .slice(0, limit)
+    .map(({ hit }) => hit);
 }
 
 export async function deleteQdrantDocument(documentId: string, ownerId: string) {
