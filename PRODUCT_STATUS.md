@@ -1,11 +1,24 @@
 # CiteTrace — Product Status
 
-**Current stage:** Local UI, authentication, upload, cleaning, hierarchical chunking, dense retrieval, grounded answer generation, and a month-grouped document library are implemented in code. External service availability and end-to-end behavior still need verification.
-**Next milestone:** Run the initial manual RAG baseline in [docs/evaluation/README.md](docs/evaluation/README.md) against the matching indexed IoT notes; record retrieval hits, answer correctness, and citation support before tuning dense retrieval or adding sparse search and RRF.
+**Current stage:** Local UI, authentication, upload, cleaning, hierarchical chunking, dense retrieval, grounded answer generation, and the month-grouped Library are implemented. A fact-only answer prompt now tells the model to state explicit source facts and avoid inferred mechanisms; this prompt change still needs live verification. The GPS baseline found all five evidence anchors at rank 1; Groq quota blocked the fifth answer. Other live integration paths still need verification.
+**Next milestone:** Re-run the tracker data-flow question against the fact-only prompt and retry the quota-blocked connectivity question; then review answer and citation support before changing retrieval.
 **Deployment target:** Vercel after local validation.  
 **Last updated:** 2026-12-18
 
 ## Product updates
+
+### 2026-12-18 — Run the first live GPS RAG baseline
+
+- Confirmed `IoT_Exam_Notes_SHORT.pdf` in the signed-in Library with **Searchable** status, then submitted all five seed questions through Research.
+- All five evidence anchors appeared at rank 1 in the top-eight results. Four answers were generated and passed the expected-answer check; three were fully citation-supported, while one included an unsupported detail about the app retrieving cloud data.
+- Groq reported its rate limit or available quota reached on the connectivity question, so that answer remains ungraded and must be retried. Full observations are in [the run record](docs/evaluation/runs/2026-12-18-live-baseline.md).
+
+### 2026-12-18 — Keep generated answers to documented facts
+
+- Moved fact-only rules into a system message: use explicit source facts, avoid inferred mechanisms or relationships, and prefer one short sentence using the source wording.
+- Instructed the model to say when the supplied passages do not specify a requested detail and to cite support for each factual claim.
+- Added server-side validation that rejects a sufficient answer with no citations. Citation presence still cannot guarantee entailment.
+- Live verification of this prompt change is pending because Groq quota was reached during the baseline run.
 
 ### 2026-12-18 — Group uploaded documents in the Library
 
@@ -139,9 +152,9 @@
 | Local application foundation | Implemented in code; end-to-end verification pending | Next.js workspace, grounded answer/evidence, document detail, month-grouped Library with filtering, and email/password authentication UI. |
 | Authentication | Implemented; DB verification pending | Better Auth email/password, protected routes, session display, and sign-out. Requires configured MongoDB. |
 | RAG ingestion and dense retrieval | Implemented in code; end-to-end verification pending | Parsing, cleaning, parent-child chunking, Cloudflare Workers AI embeddings, Qdrant indexing/retry, and owner-scoped dense passage search. External service availability was not rechecked in this change. |
-| Grounded answer generation and citation rank validation | Implemented in code; end-to-end verification pending | Groq answers from retrieved evidence; citation links target returned passages. Claim-level citation support still needs evaluation. |
+| Grounded answer generation and citation rank validation | Implemented; prompt update needs live verification | Groq answers from retrieved evidence; system instructions forbid unstated inferences, and the server rejects sufficient answers without citations. Citation rank checks do not prove entailment; the update needs a live rerun. |
 | Sparse retrieval and RRF | Not started | Current search uses dense Qdrant retrieval only. |
-| Manual RAG evaluation seed | Prepared; baseline pending | Five labeled GPS questions and a scoring protocol are in [docs/evaluation/](docs/evaluation/); verify the source version and run against the local app. |
+| Manual RAG evaluation seed | Initial run recorded; two answer checks pending | All five evidence anchors hit rank 1. Re-run tracker data flow after the fact-only prompt change and retry the quota-blocked connectivity answer. See [the run record](docs/evaluation/runs/2026-12-18-live-baseline.md). |
 | Automated evaluation harness | Not started | Add after the manual baseline confirms the dataset and scoring rules. |
 | Hosted deployment | Not started | Vercel is the target; hosting path not yet verified. |
 
@@ -154,8 +167,8 @@
 | P0 | Define local environment and Next.js application foundation. | Complete |
 | P1 | Verify Better Auth sessions and owner-scoped document operations against configured MongoDB. | Implementation complete; live database verification pending |
 | P1 | Verify authenticated upload, indexing, search, deletion, and Library interactions against live services. | Pending end-to-end verification |
-| P1 | Run the five-question manual evaluation seed; record retrieval hit@8, answer correctness, and citation support. | Dataset and protocol prepared; baseline not run |
-| P1 | Tune dense retrieval and parent/child chunk sizes using the baseline. | Pending baseline; current character targets are provisional |
+| P1 | Run the five-question manual evaluation seed; record retrieval hit@8, answer correctness, and citation support. | Initial run recorded: 5/5 retrieval hits; four answers passed. Re-run tracker data flow after the fact-only prompt update and retry the fifth answer after Groq quota resets. See the run record. |
+| P1 | Tune dense retrieval and parent/child chunk sizes using the baseline. | Keep provisional settings for now; recheck answers after the prompt update and complete the quota-blocked answer before tuning. |
 | P1 | Add lexical retrieval and Reciprocal Rank Fusion; compare dense, sparse, and hybrid results. | Planned after the dense baseline |
 | P1 | Build an automated evaluation harness and baseline report. | Planned after manual scoring rules are confirmed |
 | P2 | Add reranking if evaluation shows a worthwhile improvement. | Planned |
