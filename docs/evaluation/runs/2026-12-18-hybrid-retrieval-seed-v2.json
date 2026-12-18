@@ -1,0 +1,399 @@
+{
+  "dataset": "seed-v2",
+  "generatedAt": "2026-12-18T14:44:32.138Z",
+  "sourceFile": "IoT_Exam_Notes_SHORT.pdf",
+  "documentId": "380009ac-f28f-49ce-88bf-9605ac8cd9f1",
+  "embeddingModel": "@cf/baai/bge-m3",
+  "sparseEncoder": "qdrant/bm25",
+  "vectorCollection": "citetrace_chunks_bge_m3_v1",
+  "topK": 8,
+  "rrfRankConstant": 60,
+  "summary": {
+    "dense": {
+      "hitAt8": 33,
+      "total": 33,
+      "hitRateAt8": 1,
+      "mrrAt8": 0.8207,
+      "ndcgAt8": 0.8662
+    },
+    "sparse": {
+      "hitAt8": 32,
+      "total": 33,
+      "hitRateAt8": 0.9697,
+      "mrrAt8": 0.8687,
+      "ndcgAt8": 0.8947
+    },
+    "hybrid": {
+      "hitAt8": 33,
+      "total": 33,
+      "hitRateAt8": 1,
+      "mrrAt8": 0.9192,
+      "ndcgAt8": 0.9401
+    }
+  },
+  "questions": [
+    {
+      "id": "gps-satellite-count",
+      "category": "exact_fact",
+      "question": "From how many satellites does the GPS module receive signals?",
+      "evidenceAnchor": "receives signals from at least 4 satellites",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "gps-output-fields",
+      "category": "exact_fact",
+      "question": "What information does GPS provide about an object?",
+      "evidenceAnchor": "location (latitude, longitude), speed and time",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "tracker-data-flow",
+      "category": "multi_step_fact",
+      "question": "How does the IoT tracker make the GPS location visible in the mobile app?",
+      "evidenceAnchor": "uploads the location to the cloud",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "gps-module-and-board",
+      "category": "exact_fact",
+      "question": "Which GPS module and controller board are listed for the tracker?",
+      "evidenceAnchor": "Arduino/ESP32 board, NEO-6M GPS module",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "tracker-connectivity",
+      "category": "exact_fact",
+      "question": "Which wireless connectivity options are listed for the IoT tracker?",
+      "evidenceAnchor": "Wi-Fi (ESP) or GSM (SIM800L)",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 3,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "gps-serial-sentences",
+      "category": "acronym_and_fact",
+      "question": "What does the GPS module send to the board, and over what connection?",
+      "evidenceAnchor": "NMEA sentences (latitude, longitude, time, speed)",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 2,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "gps-geofence",
+      "category": "paraphrase",
+      "question": "What happens when the tracker leaves its configured area?",
+      "evidenceAnchor": "alert is raised when the device leaves a set area",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "gps-update-power-tradeoff",
+      "category": "comparison",
+      "question": "What is the trade-off of using a high GPS update rate?",
+      "evidenceAnchor": "high update rate gives accurate real-time tracking but drains the battery",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "gps-adaptive-power-saving",
+      "category": "list_recall",
+      "question": "Which strategies does the document suggest for reducing tracker power use?",
+      "evidenceAnchor": "adaptive rate (update fast only when moving)",
+      "bestRank": {
+        "dense": 1,
+        "sparse": null,
+        "hybrid": 3
+      }
+    },
+    {
+      "id": "mq2-detectable-gases",
+      "category": "list_recall",
+      "question": "Which gases or substances can the MQ2 sensor detect according to the notes?",
+      "evidenceAnchor": "MQ2) detects gases such as LPG, methane, propane, hydrogen and smoke",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "mq2-resistance-response",
+      "category": "cause_effect",
+      "question": "How does the MQ2 output change when gas concentration rises?",
+      "evidenceAnchor": "Gas lowers the sensor resistance, so the output voltage rises with gas concentration",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "mq2-adc-range",
+      "category": "exact_fact",
+      "question": "What analog-to-digital reading range is shown for the Arduino MQ2 reading?",
+      "evidenceAnchor": "ADC (0 to 1023)",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "mq2-threshold-response",
+      "category": "multi_step_fact",
+      "question": "What actions happen when the MQ2 reading exceeds its threshold?",
+      "evidenceAnchor": "If the value is above the threshold, the buzzer and LED turn ON",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "iot-gateway-role",
+      "category": "definition",
+      "question": "What does an IoT gateway do between local devices and the internet?",
+      "evidenceAnchor": "connects local devices (BLE, Zigbee) to the internet, converts protocols, filters data and adds security",
+      "bestRank": {
+        "dense": 2,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "m2m-vs-iot-communication",
+      "category": "comparison",
+      "question": "How do the notes distinguish M2M communication from IoT communication?",
+      "evidenceAnchor": "Direct machine to machine, point to point",
+      "bestRank": {
+        "dense": 2,
+        "sparse": 1,
+        "hybrid": 2
+      }
+    },
+    {
+      "id": "low-power-protocols",
+      "category": "list_recall",
+      "question": "Which low-power connectivity or messaging options are named for IoT devices?",
+      "evidenceAnchor": "BLE (short range) or LoRa/Zigbee",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "multi-sensor-interfacing-challenges",
+      "category": "list_recall",
+      "question": "What problems can arise when interfacing multiple sensors?",
+      "evidenceAnchor": "Limited pins, different voltage levels (3.3 V and 5 V)",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "ldr-response",
+      "category": "cause_effect",
+      "question": "How does an LDR respond as light intensity increases?",
+      "evidenceAnchor": "its resistance decreases as light intensity increases",
+      "bestRank": {
+        "dense": 3,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "lm35-temperature-conversion",
+      "category": "formula",
+      "question": "What temperature formula is used for the LM35 Arduino reading?",
+      "evidenceAnchor": "(val * 5.0 * 100.0) / 1024.0",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "lcd-refresh-rate",
+      "category": "exact_fact",
+      "question": "How often does the document recommend refreshing an LCD temperature reading?",
+      "evidenceAnchor": "1 to 2 seconds is enough",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "blynk-reconnect-sync",
+      "category": "acronym_and_fact",
+      "question": "How does the Blynk device restore app and hardware values after reconnecting?",
+      "evidenceAnchor": "on reconnect the device calls Blynk.syncVirtual()",
+      "bestRank": {
+        "dense": 3,
+        "sparse": 1,
+        "hybrid": 2
+      }
+    },
+    {
+      "id": "warehouse-sensor-placement",
+      "category": "exact_fact",
+      "question": "Where should gas or smoke sensors be placed in the warehouse example?",
+      "evidenceAnchor": "gas/smoke sensors near the ceiling and near hazardous goods",
+      "bestRank": {
+        "dense": 2,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "warehouse-redundancy",
+      "category": "list_recall",
+      "question": "What backup measures are suggested if warehouse connectivity or power fails?",
+      "evidenceAnchor": "local alarm that works even when the internet fails",
+      "bestRank": {
+        "dense": 3,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "connectivity-customization",
+      "category": "list_recall",
+      "question": "Which connectivity options can be selected when customizing an IoT product?",
+      "evidenceAnchor": "Choose Wi-Fi, BLE, LoRa or GSM as per range and power",
+      "bestRank": {
+        "dense": 2,
+        "sparse": 2,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "thingspeak-protocols",
+      "category": "exact_fact",
+      "question": "Which protocols does ThingSpeak support for sending IoT data?",
+      "evidenceAnchor": "It supports HTTP and MQTT",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "thingspeak-update-interval",
+      "category": "exact_fact",
+      "question": "What update interval does this document give for the ThingSpeak free plan?",
+      "evidenceAnchor": "one update every 15 seconds",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "webhook-purpose",
+      "category": "definition_and_use",
+      "question": "How can a webhook be used in the IoT examples?",
+      "evidenceAnchor": "ThingHTTP sends an HTTP request (webhook) to another service",
+      "bestRank": {
+        "dense": 3,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "google-sheet-email-flow",
+      "category": "multi_step_fact",
+      "question": "How do the notes describe saving sensor data to Google Sheets and sending an alert?",
+      "evidenceAnchor": "appends a row for each reading and sends an email when a threshold is crossed",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "bluetooth-master-slave",
+      "category": "definition",
+      "question": "What are the roles of the Bluetooth master and slave modules?",
+      "evidenceAnchor": "one module (master) starts and controls the link, and the other (slave) accepts it",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "bluetooth-power",
+      "category": "comparison",
+      "question": "How do the notes compare Bluetooth and Wi-Fi power use?",
+      "evidenceAnchor": "Bluetooth: short range, low power, low data rate. Wi-Fi: longer range, high data rate, high power.",
+      "bestRank": {
+        "dense": 4,
+        "sparse": 3,
+        "hybrid": 2
+      }
+    },
+    {
+      "id": "common-iot-packaging",
+      "category": "reasoning_from_list",
+      "question": "Which enclosure type is described as the most used for IoT products, and why?",
+      "evidenceAnchor": "Plastic enclosure (ABS, polycarbonate)",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 2,
+        "hybrid": 1
+      }
+    },
+    {
+      "id": "warehouse-monitoring-features",
+      "category": "list_recall",
+      "question": "Which features are listed for an IoT warehouse monitoring system?",
+      "evidenceAnchor": "Real-time monitoring, automatic alerts, remote access, data logging, inventory tracking",
+      "bestRank": {
+        "dense": 2,
+        "sparse": 2,
+        "hybrid": 2
+      }
+    },
+    {
+      "id": "android-things-peripheral-api",
+      "category": "acronym_and_list",
+      "question": "Which hardware interfaces are included in the Android IoT Peripheral I/O API?",
+      "evidenceAnchor": "GPIO, PWM, I2C, SPI, UART",
+      "bestRank": {
+        "dense": 1,
+        "sparse": 1,
+        "hybrid": 1
+      }
+    }
+  ]
+}

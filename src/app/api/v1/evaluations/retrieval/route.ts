@@ -88,8 +88,8 @@ export async function POST(request: Request) {
 
     const summary = Object.fromEntries(modes.map((mode) => {
       const ranks = perQuestion.map((question) => question.bestRank[mode]);
-      const reciprocalRank = ranks.reduce((total, rank) => total + (rank ? 1 / rank : 0), 0) / ranks.length;
-      const ndcg = ranks.reduce((total, rank) => total + (rank ? 1 / Math.log2(rank + 1) : 0), 0) / ranks.length;
+      const reciprocalRank = ranks.reduce<number>((total, rank) => total + (rank ? 1 / rank : 0), 0) / ranks.length;
+      const ndcg = ranks.reduce<number>((total, rank) => total + (rank ? 1 / Math.log2(rank + 1) : 0), 0) / ranks.length;
       return [mode, {
         hitAt8: ranks.filter((rank) => rank !== null).length,
         total: ranks.length,

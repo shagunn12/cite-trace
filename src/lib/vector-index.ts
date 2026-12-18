@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { Db } from "mongodb";
+import type { Db, Document as MongoDocument } from "mongodb";
 
 export const EMBEDDING_PROVIDER = "Cloudflare Workers AI";
 export const EMBEDDING_MODEL = (process.env.CLOUDFLARE_EMBEDDING_MODEL ?? "@cf/baai/bge-m3").trim();
@@ -19,9 +19,9 @@ export type VectorSearchHit = {
   chunkId: string;
   parentId: string | null;
   chunkIndex: number | null;
-  pageStart: unknown;
-  pageEnd: unknown;
-  headingPath: unknown[];
+  pageStart: number | null;
+  pageEnd: number | null;
+  headingPath: string[];
 };
 
 export class VectorConfigError extends Error {}
@@ -194,7 +194,7 @@ export async function indexDocumentChunks(db: Db, document: { _id: string; owner
       await qdrantRequest(`/collections/${encodeURIComponent(QDRANT_COLLECTION)}/points?wait=true`, { method: "PUT", body: JSON.stringify({ points: points.slice(offset, offset + 128) }) });
     }
     await db.collection("document_chunks").updateMany({ documentId: document._id, ownerId: document.ownerId }, { $set: { embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION, sparseEncoder: SPARSE_ENCODER } });
-    await db.collection("documents").updateOne({ _id: document._id, ownerId: document.ownerId }, { $set: { embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION, sparseEncoder: SPARSE_ENCODER } });
+    await db.collection<MongoDocument & { _id: string; ownerId: string }>("documents").updateOne({ _id: document._id, ownerId: document.ownerId }, { $set: { embeddingModel: EMBEDDING_MODEL, vectorCollection: QDRANT_COLLECTION, sparseEncoder: SPARSE_ENCODER } });
   } catch (error) {
     await deleteQdrantPointsFromCollection(QDRANT_COLLECTION, document._id, document.ownerId).catch(() => undefined);
     throw error;
@@ -269,9 +269,9 @@ async function queryQdrant(body: Record<string, unknown>): Promise<VectorSearchH
     chunkId: String(point.payload?.chunkId ?? ""),
     parentId: typeof point.payload?.parentId === "string" ? point.payload.parentId : null,
     chunkIndex: typeof point.payload?.chunkIndex === "number" ? point.payload.chunkIndex : null,
-    pageStart: point.payload?.pageStart ?? null,
-    pageEnd: point.payload?.pageEnd ?? null,
-    headingPath: Array.isArray(point.payload?.headingPath) ? point.payload.headingPath : [],
+    pageStart: typeof point.payload?.pageStart === "number" ? point.payload.pageStart : null,
+    pageEnd: typeof point.payload?.pageEnd === "number" ? point.payload.pageEnd : null,
+    headingPath: Array.isArray(point.payload?.headingPath) ? point.payload.headingPath.map(String) : [],
   }));
 }
 
