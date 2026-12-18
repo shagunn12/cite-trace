@@ -40,7 +40,7 @@ export function DocumentLibrary({ documents }: { documents: DocumentItem[] }) {
   }, [filtered]);
 
   return <>
-    <label className="library-search"><span>Search documents</span><input className="filter-input" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by file name…" /></label>
+    <label className="library-search"><input className="filter-input" aria-label="Search documents" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by file name…" /></label>
     {days.length ? <div className="library-days">{days.map((day) => <section className="library-day" key={day.label}>
       <h2 className="library-day-heading">{day.label}</h2>
       <div className="document-list">{day.documents.map((doc) => <article className="document-row" key={doc.id}>

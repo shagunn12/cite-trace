@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { RetrievalBenchmark } from "@/components/retrieval-benchmark";
 
 type SearchResult = {
   rank: number;
@@ -15,7 +14,7 @@ type GroundedAnswer = { text: string; insufficientEvidence: boolean; citations: 
 type GenerationError = { code: string; message: string };
 type RetrievalMode = "dense" | "sparse" | "hybrid";
 
-export function EvidenceSearch({ indexedDocumentCount, benchmarkDocumentId }: { indexedDocumentCount: number; benchmarkDocumentId?: string }) {
+export function EvidenceSearch({ indexedDocumentCount }: { indexedDocumentCount: number }) {
   const [question, setQuestion] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [answer, setAnswer] = useState<GroundedAnswer | null>(null);
@@ -55,10 +54,9 @@ export function EvidenceSearch({ indexedDocumentCount, benchmarkDocumentId }: { 
   }
 
   return <section className="panel evidence-search">
-    <div className="evidence-search-heading"><div><h2>Search evidence</h2><p>Ask a question about your indexed documents.</p></div></div>
-    {benchmarkDocumentId && <RetrievalBenchmark documentId={benchmarkDocumentId} />}
+    <div className="evidence-search-heading"><div><h2>Search evidence</h2><p>Find supporting passages and trace each citation back to its source.</p></div></div>
     <form onSubmit={search}>
-      <label htmlFor="evidence-question">What do you want to find?</label>
+      <label htmlFor="evidence-question">Question</label>
       <textarea id="evidence-question" value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={2000} rows={3} placeholder="For example: How does GPS help an IoT tracker determine its location?" required disabled={busy} aria-describedby={indexedDocumentCount === 0 ? "evidence-search-hint" : undefined} />
       <div className="retrieval-options">
         <div><label htmlFor="retrieval-mode">Retrieval method</label><select id="retrieval-mode" value={retrievalMode} onChange={(event) => setRetrievalMode(event.target.value as RetrievalMode)} disabled={busy}>

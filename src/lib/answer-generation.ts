@@ -20,6 +20,7 @@ export type AnswerGenerationErrorCode =
   | "GENERATION_NOT_CONFIGURED"
   | "GENERATION_RATE_LIMITED"
   | "GENERATION_KEY_REJECTED"
+  | "GENERATION_MODEL_UNAVAILABLE"
   | "GENERATION_PROVIDER_UNAVAILABLE"
   | "GENERATION_REQUEST_REJECTED"
   | "GENERATION_TIMEOUT"
@@ -106,6 +107,7 @@ export async function generateGroundedAnswer(question: string, evidence: Groundi
       }),
     });
     if (!response.ok) {
+      const providerError = await readProviderError(response);
       if (response.status === 401 || response.status === 403) {
         throw new AnswerGenerationError("GENERATION_KEY_REJECTED", "Groq rejected the configured API key. Check GROQ_API_KEY and try again.");
       }
@@ -115,7 +117,15 @@ export async function generateGroundedAnswer(question: string, evidence: Groundi
       if (response.status >= 500) {
         throw new AnswerGenerationError("GENERATION_PROVIDER_UNAVAILABLE", "Groq is temporarily unavailable.");
       }
-      throw new AnswerGenerationError("GENERATION_REQUEST_REJECTED", "Groq could not process the answer request. Check GROQ_MODEL and the provider configuration.");
+      if (response.status === 404 || providerError.code === "model_not_found") {
+        throw new AnswerGenerationError("GENERATION_MODEL_UNAVAILABLE", `Groq could not find the configured model (${model}). Check GROQ_MODEL.`);
+      }
+      const diagnostic = providerError.param ?? providerError.code;
+      const detail = diagnostic ? `; ${diagnostic}` : "";
+      throw new AnswerGenerationError(
+        "GENERATION_REQUEST_REJECTED",
+        `Groq rejected the answer request (HTTP ${response.status}${detail}). Check GROQ_MODEL and the provider request settings.`,
+      );
     }
 
     try {
@@ -165,6 +175,28 @@ export async function generateGroundedAnswer(question: string, evidence: Groundi
   const citations = [...new Set(answer.citationRanks as number[])];
 
   return { text: answer.answer.trim(), insufficientEvidence: answer.insufficientEvidence, citations };
+}
+
+async function readProviderError(response: Response): Promise<{ code?: string; param?: string }> {
+  try {
+    const payload: unknown = await response.json();
+    if (!payload || typeof payload !== "object" || !("error" in payload)) return {};
+    const error = (payload as { error?: unknown }).error;
+    if (!error || typeof error !== "object") return {};
+    const details = error as { code?: unknown; param?: unknown };
+    return {
+      code: safeProviderIdentifier(details.code),
+      param: safeProviderIdentifier(details.param),
+    };
+  } catch {
+    return {};
+  }
+}
+
+function safeProviderIdentifier(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const sanitized = value.replace(/[^a-zA-Z0-9_.:[\]-]/g, "").slice(0, 80);
+  return sanitized || undefined;
 }
 
 function formatEvidenceLocation(item: GroundingEvidence): string {

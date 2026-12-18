@@ -32,7 +32,6 @@ async function WorkspaceContent() {
   } catch { storageAvailable = false; }
   const ready = documents.filter((doc) => doc.status === "READY").length;
   const indexed = documents.filter((doc) => doc.status === "READY" && currentIndexStatus(doc) === "READY").length;
-  const benchmarkDocument = documents.find((doc) => doc.originalName === "IoT_Exam_Notes_SHORT.pdf" && doc.status === "READY" && currentIndexStatus(doc) === "READY");
   return <>
     <header className="page-heading"><div><div className="heading-row"><h1>Research</h1><span className="count-badge">{indexed} searchable</span></div><p>Ask a question across your indexed files.</p></div></header>
     <section className="panel upload-panel"><div><span className="eyebrow">Upload</span><h2>Add documents</h2><p>Scanned PDFs need OCR, which isn’t available yet.</p></div><DocumentUploader /></section>
@@ -47,6 +46,6 @@ async function WorkspaceContent() {
         <DocumentActions documentId={doc._id} fileName={doc.originalName} compact />
       </article>)}</div> : <div className="panel empty-documents"><b>No documents yet</b><p>Upload a PDF, DOCX, Markdown, or TXT file to create your first traceable passages.</p></div>}
     </section>
-    <EvidenceSearch indexedDocumentCount={indexed} benchmarkDocumentId={benchmarkDocument?._id} />
+    <EvidenceSearch indexedDocumentCount={indexed} />
   </>;
 }
