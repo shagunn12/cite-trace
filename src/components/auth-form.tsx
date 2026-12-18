@@ -59,6 +59,9 @@ export function AuthForm({ disabled = false }: AuthFormProps) {
   }
 
   return <>
+    <div className="auth-intro">
+      <h1>{mode === "sign-in" ? "Welcome back" : "Start your research"}</h1>
+    </div>
     <div className="auth-tabs" role="tablist" aria-label="Authentication mode">
       <button className={mode === "sign-in" ? "active" : ""} type="button" role="tab" aria-selected={mode === "sign-in"} onClick={() => { setMode("sign-in"); setError(null); }}>Sign in</button>
       <button className={mode === "sign-up" ? "active" : ""} type="button" role="tab" aria-selected={mode === "sign-up"} onClick={() => { setMode("sign-up"); setError(null); }}>Create account</button>
