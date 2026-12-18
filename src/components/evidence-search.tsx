@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
+import { RetrievalBenchmark } from "@/components/retrieval-benchmark";
 
 type SearchResult = {
   rank: number;
@@ -12,8 +13,9 @@ type SearchResult = {
 
 type GroundedAnswer = { text: string; insufficientEvidence: boolean; citations: number[] };
 type GenerationError = { code: string; message: string };
+type RetrievalMode = "dense" | "sparse" | "hybrid";
 
-export function EvidenceSearch({ indexedDocumentCount }: { indexedDocumentCount: number }) {
+export function EvidenceSearch({ indexedDocumentCount, benchmarkDocumentId }: { indexedDocumentCount: number; benchmarkDocumentId?: string }) {
   const [question, setQuestion] = useState("");
   const [results, setResults] = useState<SearchResult[]>([]);
   const [answer, setAnswer] = useState<GroundedAnswer | null>(null);
@@ -21,6 +23,8 @@ export function EvidenceSearch({ indexedDocumentCount }: { indexedDocumentCount:
   const [message, setMessage] = useState("");
   const [searched, setSearched] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [retrievalMode, setRetrievalMode] = useState<RetrievalMode>("hybrid");
+  const [retrievalOnly, setRetrievalOnly] = useState(false);
 
   async function search(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -34,7 +38,7 @@ export function EvidenceSearch({ indexedDocumentCount }: { indexedDocumentCount:
       const response = await fetch("/api/v1/search", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ question }),
+        body: JSON.stringify({ question, retrievalMode, includeAnswer: !retrievalOnly }),
       });
       const text = await response.text();
       let payload: { data?: { results?: SearchResult[]; answer?: GroundedAnswer | null; answerError?: GenerationError | null }; error?: { message?: string } };
@@ -51,14 +55,24 @@ export function EvidenceSearch({ indexedDocumentCount }: { indexedDocumentCount:
   }
 
   return <section className="panel evidence-search">
-    <div className="evidence-search-heading"><div><span className="eyebrow">Step 3 · Search evidence</span><h2>Search your evidence</h2><p>Find precise child passages and inspect their surrounding document context.</p></div><span className="count-badge">{indexedDocumentCount} searchable</span></div>
+    <div className="evidence-search-heading"><div><h2>Search evidence</h2><p>Ask a question about your indexed documents.</p></div></div>
+    {benchmarkDocumentId && <RetrievalBenchmark documentId={benchmarkDocumentId} />}
     <form onSubmit={search}>
       <label htmlFor="evidence-question">What do you want to find?</label>
       <textarea id="evidence-question" value={question} onChange={(event) => setQuestion(event.target.value)} maxLength={2000} rows={3} placeholder="For example: How does GPS help an IoT tracker determine its location?" required disabled={busy} aria-describedby={indexedDocumentCount === 0 ? "evidence-search-hint" : undefined} />
-      <div className="evidence-search-bottom"><small>Get an answer grounded in your documents, then open its citations to inspect the supporting passages.</small><button className="button primary search-submit-button" disabled={indexedDocumentCount === 0 || busy || !question.trim()} aria-label={busy ? "Searching evidence and generating an answer" : undefined} aria-busy={busy}>{busy ? <><span className="shimmer-block button-loading-shimmer" aria-hidden="true" /><span className="sr-only">Searching evidence and generating an answer</span></> : "Search evidence"}</button></div>
+      <div className="retrieval-options">
+        <div><label htmlFor="retrieval-mode">Retrieval method</label><select id="retrieval-mode" value={retrievalMode} onChange={(event) => setRetrievalMode(event.target.value as RetrievalMode)} disabled={busy}>
+          <option value="hybrid">Hybrid · Dense + BM25 with RRF</option>
+          <option value="dense">Dense · Semantic similarity</option>
+          <option value="sparse">Sparse · BM25 keyword search</option>
+        </select></div>
+        <label className="retrieval-only-option"><input type="checkbox" checked={retrievalOnly} onChange={(event) => setRetrievalOnly(event.target.checked)} disabled={busy} /> Retrieval only (skip answer generation)</label>
+      </div>
+      <div className="evidence-search-bottom"><button className="button primary search-submit-button" disabled={indexedDocumentCount === 0 || busy || !question.trim()} aria-label={busy ? "Searching evidence and generating an answer" : undefined} aria-busy={busy}>{busy ? <><span className="shimmer-block button-loading-shimmer" aria-hidden="true" /><span className="sr-only">Searching evidence and generating an answer</span></> : "Search"}</button></div>
     </form>
     {indexedDocumentCount === 0 && <p className="evidence-search-hint" id="evidence-search-hint">You can write a question now. Index a document before searching; indexing needs Cloudflare Workers AI credentials and a running Qdrant service.</p>}
     {message && <p className="evidence-search-error" role="alert">{message}</p>}
+    {searched && retrievalOnly && <p className="evidence-search-hint" role="status">Retrieval-only run: answer generation was skipped, so this comparison uses no Groq tokens.</p>}
     {busy && <div className="evidence-search-results search-skeleton-list" role="status" aria-label="Searching evidence and generating an answer" aria-busy="true"><span className="sr-only">Searching evidence and generating an answer</span>{[0, 1, 2].map((item) => <article className="panel evidence-result-skeleton" key={item} aria-hidden="true"><span className="shimmer-block search-skeleton-meta" /><span className="shimmer-block search-skeleton-line" /><span className="shimmer-block search-skeleton-line short" /><span className="shimmer-block search-skeleton-link" /></article>)}</div>}
     {searched && answer && <section className={`generated-answer${answer.insufficientEvidence ? " insufficient" : ""}`} aria-label="Answer" aria-live="polite">
       <p className="generated-answer-text">{answer.text}</p>
