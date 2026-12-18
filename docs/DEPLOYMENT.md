@@ -1,6 +1,6 @@
 # CiteTrace deployment guide
 
-This guide prepares the `dev` branch for Vercel and the `citetrace.site` domain. It does not contain credentials. Keep all keys in the Vercel environment-variable settings; never commit them or paste them into chat.
+This guide prepares the `main` release branch and `dev` preview branch for Vercel and the `citetrace.site` domain. Work on `dev` and review its Preview deployment; merge approved releases into `main` for Production. It does not contain credentials. Keep all keys in the Vercel environment-variable settings; never commit them or paste them into chat.
 
 ## Current readiness
 
@@ -39,7 +39,7 @@ This guide prepares the `dev` branch for Vercel and the `citetrace.site` domain.
 ## 2. Create the Vercel project
 
 1. In Vercel, import the GitHub repository `shagunn12/cite-trace`.
-2. Set the **Production Branch** to `dev`. Do not use `main`.
+2. Set the **Production Branch** to `main`. Vercel should create Preview deployments for changes pushed to `dev`; do day-to-day development on `dev` and merge reviewed changes to `main` when ready for Production.
 3. Keep the framework preset as Next.js and the Node.js runtime. The app uses Node APIs for PDF/DOCX parsing, MongoDB, and R2.
 4. Before deploying, check MongoDB Atlas network access. The laptop IP allowlist entry does not authorize Vercel Functions. Use [Vercel Static IPs](https://vercel.com/docs/connectivity/static-ips) or Secure Compute and allow only their displayed egress IPs in Atlas; Vercel documents Static IPs for Pro and Enterprise. If Better Auth's MongoDB index setup runs during a Vercel build, enable Static IP routing for builds too or provision the required indexes before deployment. Do not use `0.0.0.0/0` to work around the allowlist. If that network feature is unavailable, choose a hosting/network setup with a fixed, allowlisted route to Atlas before production.
 5. Add the required environment variables below. Set production secrets in the **Production** scope; use separate development values in Preview when practical. Never reuse the local `BETTER_AUTH_SECRET` for production: generate a separate 32-byte value with `openssl rand -base64 32` directly in your terminal and paste it into Vercel's secret field.
@@ -78,7 +78,7 @@ Do not set `BETTER_AUTH_API_KEY`; the optional Better Auth Infrastructure integr
 2. Use the exact DNS records Vercel displays for this project. Add them in GoDaddy's DNS settings; do not guess the target values, because Vercel may show project-specific records.
 3. Choose `citetrace.site` as the canonical domain and configure `www.citetrace.site` to redirect to it in Vercel.
 4. Wait for Vercel to verify DNS and issue the HTTPS certificate. Then confirm `https://citetrace.site` loads and sign-in remains on that host.
-5. Once production domain and variables are set, promote/deploy the verified `dev` commit to Production.
+5. Once production domain and variables are set, merge the verified `dev` commit into `main` to deploy it to Production.
 
 ## 4. Production verification checklist
 

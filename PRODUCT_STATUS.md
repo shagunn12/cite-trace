@@ -1,7 +1,7 @@
 # CiteTrace — Product Status
 
-**Current stage:** The local RAG flow is implemented, including ingestion, cleaning, hierarchical chunking, Cloudflare BGE-M3 embeddings, Qdrant dense and BM25 sparse indexing, hybrid retrieval with RRF, grounded Groq answers, and the month-grouped Library. The benchmark control is removed from the Research workflow; Dense, Sparse, and Hybrid remain available. Hosted R2 upload code and deployment instructions are prepared, but R2, Vercel, and the custom domain are not yet configured or verified.
-**Next milestone:** Create the private R2 bucket and Vercel project on the `dev` branch, add production environment variables, test a Preview deployment, then attach `citetrace.site` and deploy to Production. Synchronous ingestion is suitable for the current small V1 scope but should move to durable background jobs before broader use.
+**Current stage:** The local RAG flow is implemented, including ingestion, cleaning, hierarchical chunking, Cloudflare BGE-M3 embeddings, Qdrant dense and BM25 sparse indexing, hybrid retrieval with RRF, grounded Groq answers, and the month-grouped Library. The benchmark control is removed from the Research workflow; Dense, Sparse, and Hybrid remain available. Hosted R2 upload code and deployment instructions are prepared. `main` and `dev` currently point to the same release; `dev` is for development and Preview, while `main` is the Production release branch. R2, Vercel, and the custom domain are not yet configured or verified.
+**Next milestone:** Provision the private R2 bucket, scoped credentials, CORS, and pending-upload cleanup rule. Then create the Vercel project with `main` as Production and `dev` as Preview, add production environment variables, verify Preview, and connect `citetrace.site`. Synchronous ingestion is suitable for the current small V1 scope but should move to durable background jobs before broader use.
 **Deployment target:** Vercel at `https://citetrace.site`, after Preview verification.
 **Last updated:** 2026-12-18
 
@@ -15,6 +15,11 @@
 - Added [the deployment guide](docs/DEPLOYMENT.md) for private bucket setup, CORS, pending-object lifecycle, Vercel environment variables, Preview checks, and GoDaddy DNS.
 - `npm run lint` and `npm run build` pass. The build logged failed Better Auth index creation because this runner could not connect to the configured Atlas cluster (`ECONNREFUSED`); live auth/database behavior is not verified.
 - Live R2 upload is still pending; no R2 credentials, bucket, Vercel project, or domain connection are configured in this workspace. The Atlas allowlist must also cover Vercel's fixed egress addresses, not only the laptop IP.
+
+### 2026-12-18 — Set release branch roles
+
+- Created the GitHub `main` branch at the same release commit as `dev` (`10cc10b`). Keep `dev` as the development and Preview branch; use `main` for reviewed Production releases.
+- Updated [the deployment guide](docs/DEPLOYMENT.md) to match this branch flow. No Vercel project or R2 resources have been provisioned yet.
 
 ### 2026-12-18 — Keep benchmark tooling out of the product workflow
 
@@ -202,8 +207,8 @@
 | Priority | Work item | Status |
 | --- | --- | --- |
 | P0 | Review PRD scope and settle signup, collections, file limits, OCR, and query-history behavior. | Planned; open product decisions remain |
-| P0 | Provision the private R2 bucket, scoped credentials, CORS, and pending-object lifecycle rule. | R2 code is implemented; Cloudflare resources and credentials are not configured |
-| P0 | Create the Vercel project on `dev`, add production environment variables, verify Preview, and attach `citetrace.site`. | Pending external account setup; follow [deployment guide](docs/DEPLOYMENT.md) |
+| P0 | Provision the private R2 bucket, scoped credentials, CORS, and pending-object lifecycle rule. | R2 code is implemented; the current Cloudflare token lacks R2 management permission. |
+| P0 | Create the Vercel project with `main` as Production and `dev` as Preview, add production environment variables, verify Preview, and attach `citetrace.site`. | Pending external account setup; follow [deployment guide](docs/DEPLOYMENT.md) |
 | P1 | Move ingestion/indexing to durable background jobs with retries and observable job state. | Planned; current implementation is synchronous with a 300-second route maximum |
 | P0 | Define local environment and Next.js application foundation. | Complete |
 | P1 | Verify Better Auth sessions and owner-scoped document operations against configured MongoDB. | Implementation complete; live database verification pending |
