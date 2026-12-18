@@ -114,7 +114,7 @@ type Document = {
 };
 ```
 
-The local synchronous implementation currently stores an application-generated string document ID, `collectionId: "default"`, ingestion `status`, and a separate `indexStatus`. It adds `embeddingModel` and `vectorCollection` to child chunk records after successful dense indexing. Treat the object-key/collection IDs in the production proposal as a migration target, not a claim that the local schema is already identical.
+The local synchronous implementation currently stores an application-generated string document ID, `collectionId: "default"`, ingestion `status`, and a separate `indexStatus`. After successful hybrid indexing it adds `embeddingModel`, `vectorCollection`, and `sparseEncoder` to the document and child chunk records. Treat the object-key/collection IDs in the production proposal as a migration target, not a claim that the local schema is already identical.
 
 The local `document_parent_chunks` records hold larger structure-aligned context text and source metadata. `document_chunks` holds smaller child passages with `parentId` references; Qdrant embeds and retrieves the child, while search loads the corresponding parent from MongoDB for surrounding context. Keep child citation offsets/page references distinct from the parent span.
 
@@ -220,7 +220,9 @@ type ChunkPointPayload = {
 };
 ```
 
-The current local dense point payload is a smaller V1 subset: `ownerId`, `collectionId`, `documentId`, `chunkId`, `chunkIndex`, `parentId`, page range, heading path, and child passage text. Search first loads owner-owned MongoDB documents with `status: READY` and `indexStatus: READY`, then includes only those document IDs in the Qdrant filter. It loads parent context from MongoDB after retrieval. The current dense-only implementation does not yet store sparse vectors, source/index generations, or content hashes in Qdrant.
+The current local point payload is a smaller V1 subset: `ownerId`, `collectionId`, `documentId`, `chunkId`, `chunkIndex`, `parentId`, page range, heading path, and child passage text. Search first loads owner-owned MongoDB documents with `status: READY` and `indexStatus: READY`, then includes only those document IDs in the Qdrant filter. It loads parent context from MongoDB after retrieval. Source/index generations and content hashes are not yet stored in Qdrant.
+
+The implemented local collection has an unnamed 1,024-dimensional cosine dense vector and a named sparse vector `bm25` with the IDF modifier. Each point writes the dense embedding and Qdrant BM25 inference input (`{ text, model: "qdrant/bm25" }`), plus the payload subset above. `ownerId` and `documentId` have Qdrant keyword payload indexes. Search applies the owner and selected-document filters on every branch and scopes sparse IDF corpus statistics to the authenticated owner. The local application marks older dense-only records stale through the `sparseEncoder` version field; they must be reindexed before current search will include them. The configured Qdrant service must support BM25 inference; owner-scoped IDF corpus queries are available from Qdrant v1.19. The single-document evaluation runner scopes its IDF corpus to that test document so adding unrelated documents does not change its scores.
 
 - Point IDs are deterministic from document ID, source version, index generation, and chunk ordinal/content hash, or generated once and retained. The choice must make retries idempotent and replacement generations separable.
 - Dense vector name/dimension and distance metric depend on the selected embedding model; create a new compatible collection or named vector during a model/dimension migration.
@@ -345,7 +347,7 @@ Provide a reconciliation routine for stuck `UPLOADING`, expired `PROCESSING`, `D
 - Confirm exact Better Auth MongoDB collection/index requirements for the chosen version.
 - Decide default collection behavior and whether collection names must be unique per owner.
 - Cloudflare R2 is selected for hosted object storage; configure the account, private bucket, and upload mechanism. Set maximum file size and retention/deletion rules before implementation.
-- Choose sparse encoder and confirm Qdrant sparse retrieval satisfies lexical needs.
+- Confirm BM25 inference and owner-filtered IDF corpus queries are supported by the configured Qdrant service; evaluate sparse retrieval quality against the benchmark.
 - Set dense vector dimensions, distance metric, payload text policy, and point ID scheme after model/encoder selection.
 - Decide whether query history is a V1 feature and what data it may persist.
 - Start with MongoDB-backed durable jobs and a separate worker; select hosted worker runtime and tune leases, retries, and concurrency.

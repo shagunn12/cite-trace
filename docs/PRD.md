@@ -155,7 +155,7 @@ These are proposed starting choices to make the project concrete. Confirm compat
 | Embeddings | Cloudflare Workers AI `@cf/baai/bge-m3` (1,024-dimensional dense vectors) | Used by current indexing and dense search. |
 | Answer generation | Groq `openai/gpt-oss-120b` | Used by the search route to generate answers from retrieved evidence and return source citation references. |
 
-Free-tier quotas can change, vary by account, and are not a guarantee of one or two weeks of daily use. Check current account limits before relying on the free allocation. Retrieval remains dense-only until sparse retrieval and RRF are implemented and evaluated.
+Free-tier quotas can change, vary by account, and are not a guarantee of one or two weeks of daily use. Check current account limits before relying on the free allocation. The local implementation now supports dense BGE-M3, Qdrant BM25 sparse retrieval, and hybrid RRF. Retrieval quality remains under evaluation; the current 33-question set uses one IoT PDF and is not a broad quality guarantee. Dense-only documents must be reindexed to add sparse vectors before they can be searched by the current application.
 
 ## 11. Open decisions
 
@@ -173,7 +173,7 @@ Free-tier quotas can change, vary by account, and are not a guarantee of one or 
 2. Define system architecture, ingestion and retrieval flow, and evaluation approach.
 3. Derive database and API designs from the agreed architecture.
 4. Build a small end-to-end local RAG slice and establish a quality baseline.
-5. Add hybrid retrieval with RRF and compare it with the baseline.
+5. Add hybrid retrieval with RRF and compare it with the baseline. (Implemented locally; live comparison is pending reindexing and a benchmark run.)
 6. Add reranking or other advanced steps only when evaluation demonstrates value.
 7. Harden multi-user privacy, ingestion reliability, observability, and deployment; then deploy to Vercel.
 

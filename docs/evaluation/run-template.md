@@ -1,6 +1,6 @@
 # Manual baseline run
 
-Copy this file for each evaluation run. Keep one result per question and compare runs using the same indexed source revision.
+Copy this file for each evaluation run. Attach the downloaded JSON report and compare methods using the same indexed source revision and question set.
 
 ## Configuration
 
@@ -10,22 +10,39 @@ Copy this file for each evaluation run. Keep one result per question and compare
 - Qdrant collection:
 - Chunker version / parent-child settings:
 - Answer model:
+- Dataset version:
 - Retrieval top-k:
+- Candidate depth per retrieval branch:
+- RRF rank constant:
 
-## Results
+## Retrieval results
 
-| Question ID | Evidence in top 8? | Best rank | Answer (Pass / Partial / Fail) | Citation supports answer? | Notes |
-| --- | --- | ---: | --- | --- | --- |
-| gps-satellite-count |  |  |  |  |  |
-| gps-output-fields |  |  |  |  |  |
-| tracker-data-flow |  |  |  |  |  |
-| gps-module-and-board |  |  |  |  |  |
-| tracker-connectivity |  |  |  |  |  |
+| Method | Hit@8 | MRR@8 | nDCG@8 | Notes |
+| --- | ---: | ---: | ---: | --- |
+| Dense |  |  |  |  |
+| Sparse BM25 |  |  |  |  |
+| Hybrid RRF |  |  |  |  |
+
+### Question level
+
+Keep the JSON report's per-question hit ranks. Add brief notes here only for failures or material ranking changes.
+
+| Question ID | Dense rank | Sparse rank | RRF rank | Notes |
+| --- | ---: | ---: | ---: | --- |
+
+## Answer and citation review
+
+Complete this section separately from retrieval-only metrics.
+
+| Question ID | Answer (Pass / Partial / Fail) | Citation supports answer? | Notes |
+| --- | --- | --- | --- |
 
 ## Summary
 
 - Verified labels:
-- Evidence Hit@8:
+- Dense / Sparse / Hybrid Hit@8:
+- Dense / Sparse / Hybrid MRR@8:
+- Dense / Sparse / Hybrid nDCG@8:
 - Answer Pass / Partial / Fail:
 - Citation support rate:
 - Main failure stage(s): extraction / chunking / retrieval / generation / citation / provider

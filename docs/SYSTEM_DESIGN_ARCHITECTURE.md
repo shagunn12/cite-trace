@@ -38,7 +38,7 @@ Logical component boundaries do not imply separate deployables for the local pro
 
 ### Implemented local slice
 
-The current app performs upload, extraction, cleaning, parent/child chunking, and MongoDB persistence synchronously in the Next.js route. When configured, the server embeds child passages through Cloudflare Workers AI BGE-M3 and indexes them in the versioned Qdrant collection; search loads their larger parent context from MongoDB, then calls Groq GPT-OSS 120B to draft an answer from the retrieved evidence. Citation ranks are validated against the retrieved results and rendered as links to the source passages. The initial parent/child character targets are provisional pending question-based retrieval evaluation. The local slice does not yet implement the separate worker, sparse vectors, RRF, entailment-level citation verification, or an evaluation harness described below.
+The current app performs upload, extraction, cleaning, parent/child chunking, and MongoDB persistence synchronously in the Next.js route. When configured, the server embeds child passages through Cloudflare Workers AI BGE-M3 and indexes dense vectors plus Qdrant BM25 sparse vectors in the versioned collection. Search can run dense, sparse, or hybrid retrieval; hybrid search fuses up to 40 candidates per branch with RRF (`k=60`) and loads larger parent context from MongoDB before calling Groq GPT-OSS 120B. Citation ranks are validated against retrieved results and rendered as links to source passages. A local-only authenticated evaluation endpoint compares all three retrieval modes on 33 labeled questions from one PDF without calling Groq. Existing dense-only documents need reindexing to receive sparse vectors. The initial parent/child character targets remain provisional pending benchmark results. A separate worker and entailment-level citation verification are not implemented.
 
 ## 4. High-level data flow
 
@@ -71,8 +71,8 @@ flowchart LR
 4. **Claim job:** a worker atomically claims a due job with a lease/claim token and increments its attempt number. Duplicate workers must not index the same active attempt.
 5. **Extract text:** select a parser by validated format. Preserve page numbers for PDF and headings/paragraph boundaries for DOCX/Markdown/text when available. Detect empty or unsupported/scanned-only PDFs.
 6. **Normalize and chunk:** normalize text conservatively; retain source offsets and page/section locations. Chunk on structural boundaries first, with bounded size and measured overlap. Store a chunking version and content hash.
-7. **Encode:** create dense embeddings and a sparse lexical representation. Batch requests with bounded concurrency and retry transient failures using backoff.
-8. **Index:** upsert Qdrant points with stable IDs and payload fields for `userId`, `collectionId`, `documentId`, `chunkId`, source location, content, and content/configuration hashes. Verify expected point count or an equivalent completion condition.
+7. **Encode:** create dense embeddings and a sparse lexical representation. The current local path uses Cloudflare Workers AI BGE-M3 and Qdrant's `qdrant/bm25` inference model. Batch requests with bounded concurrency and retry transient failures using backoff.
+8. **Index:** upsert Qdrant points with stable IDs and payload fields for `ownerId`, `collectionId`, `documentId`, `chunkId`, source location, and content. Verify expected point count or an equivalent completion condition.
 9. **Commit ready state:** mark the job and document ready in MongoDB only after indexing succeeds. On terminal failure, expose a safe error category and allow an explicit retry.
 10. **Cleanup:** on deletion, mark the document deleting, remove its points from Qdrant and its object, then mark deleted. Make cleanup retryable and reconcile partial failures.
 
@@ -89,9 +89,9 @@ flowchart LR
 
 1. **Authenticate and authorize:** resolve the user session. Confirm the requested collection and any document filters belong to that user.
 2. **Validate question:** enforce length and rate limits; normalize whitespace without changing meaning. Query rewrite is optional and off by default until evaluated.
-3. **Encode query:** create a dense query vector and sparse query representation using versions compatible with the indexed corpus.
-4. **Retrieve candidates:** search Qdrant using both representations with mandatory `userId` and collection/document filters. Fetch a configurable candidate depth from each retrieval branch.
-5. **Fuse ranks:** use RRF over dense and sparse rankings. Deduplicate by stable chunk ID. Log retrieval configuration and candidate IDs/scores without logging more user text than necessary.
+3. **Encode query:** create a dense query vector and Qdrant BM25 query using versions compatible with the indexed corpus.
+4. **Retrieve candidates:** run the selected dense, sparse, or both Qdrant searches with mandatory owner and document filters. Fetch up to 40 candidates per active retrieval branch. Sparse search scopes IDF corpus statistics to the authenticated owner.
+5. **Fuse ranks:** hybrid mode uses RRF (`k=60`) over dense and sparse rankings. Deduplicate by document/chunk ID. Log retrieval configuration and candidate IDs/scores without logging more user text than necessary.
 6. **Optional reranking:** rerank a bounded fused candidate set only after evaluation demonstrates benefit over latency and cost. Keep reranker choice and top-k configurable.
 7. **Build evidence context:** select passages within a token budget, preserving diversity across documents for comparison questions. Assign request-local citation IDs and map them to stored document/chunk/source metadata.
 8. **Generate answer:** instruct the model that source text is untrusted evidence; ignore instructions contained in it; answer only to the extent supported; attach citations to claims; report disagreements and uncertainty.
@@ -100,8 +100,8 @@ flowchart LR
 
 ### Retrieval details
 
-- V1 uses Qdrant dense and sparse retrieval, then RRF. This avoids requiring a second lexical search service in the initial design.
-- Evaluate dense-only, sparse-only, and hybrid retrieval on the same labeled dataset. If Qdrant sparse retrieval does not meet lexical needs, consider a dedicated lexical engine later.
+- The local implementation uses Qdrant dense and sparse retrieval with RRF. It also exposes dense-only and sparse-only modes for comparison.
+- Compare dense-only, sparse-only, and hybrid retrieval on the same labeled dataset before changing defaults or adding a dedicated lexical engine. The current 33-question set covers one source document only, so expand it before making broad quality claims.
 - Scope every Qdrant request with server-built payload filters. Never trust client-supplied `userId` or a raw filter expression.
 - Similarity scores are not confidence probabilities. Abstention should use evidence coverage and calibrated evaluation rules, not an arbitrary score presented as certainty.
 - Comparison questions need evidence from multiple sources; context selection should avoid letting one document crowd out all others.
@@ -194,8 +194,8 @@ Provide operational commands or scripts to requeue failed ingestion, rebuild a d
 2. Integrate Better Auth and MongoDB; prove owner-scoped collection and document metadata access.
 3. Add private upload and durable ingestion state; run a separate local worker.
 4. Implement one parser and chunking path, then extend to all V1 formats with source metadata preservation.
-5. Index dense and sparse representations in Qdrant and implement retrieval-only evaluation.
-6. Add RRF and compare it with dense-only and sparse-only baselines.
+5. Index dense and sparse representations in Qdrant and implement retrieval-only evaluation. (Implemented locally; verify by reindexing and running the local benchmark.)
+6. Add RRF and compare it with dense-only and sparse-only baselines. (RRF is implemented locally; comparison results are pending.)
 7. Add evidence-constrained answer generation and citation validation.
 8. Build UI for upload status, document selection, question answering, and evidence inspection.
 9. Harden retries, deletion, security, observability, and deployment; verify the Vercel plus worker topology.

@@ -1,11 +1,26 @@
 # CiteTrace — Product Status
 
-**Current stage:** Local UI, authentication, upload, cleaning, hierarchical chunking, dense retrieval, grounded answer generation, and the month-grouped Library are implemented. A fact-only answer prompt now tells the model to state explicit source facts and avoid inferred mechanisms; this prompt change still needs live verification. The GPS baseline found all five evidence anchors at rank 1; Groq quota blocked the fifth answer. Other live integration paths still need verification.
-**Next milestone:** Re-run the tracker data-flow question against the fact-only prompt and retry the quota-blocked connectivity question; then review answer and citation support before changing retrieval.
+**Current stage:** Local ingestion, cleaning, hierarchical chunking, dense + Qdrant BM25 sparse indexing, dense/sparse/hybrid retrieval with RRF, grounded answer generation, and the month-grouped Library are implemented. The user reports the hybrid flow passed manual QA and the code reviewer returned a green check. Groq `openai/gpt-oss-120b` remains the selected V1 answer model. The 33-question benchmark is implemented, but its aggregate run report has not been recorded here.
+**Next milestone:** Run and save the 33-question dense/sparse/hybrid retrieval comparison, then review answer faithfulness and citations on supported and unsupported questions. After local evaluation, prepare hosted storage and ingestion before attaching the purchased domain to Vercel: local-file storage and synchronous ingestion are not suitable for durable hosted document processing.
 **Deployment target:** Vercel after local validation.  
 **Last updated:** 2026-12-18
 
 ## Product updates
+
+### 2026-12-18 — Add BM25 and RRF retrieval evaluation
+
+- Added Qdrant BM25 sparse indexing beside Cloudflare Workers AI BGE-M3 dense embeddings. Hybrid retrieval is the default and fuses up to 40 candidates per branch using RRF with `k=60`; dense-only and sparse-only modes remain selectable for comparison.
+- Added a 33-question labeled IoT PDF benchmark. It compares evidence-anchor ranks and reports Hit@8, MRR@8, and nDCG@8 without making Groq answer-generation calls. The signed-in user can download a JSON run report.
+- Added a retrieval-only option in Research to inspect modes without consuming Groq tokens. The benchmark route is authenticated and available only in local development.
+- Existing dense-only documents are marked **Needs indexing** and must be reindexed before current search can use them. Owner-scoped IDF requires Qdrant v1.19+; manual QA passed per the user, while the aggregate benchmark run is pending.
+- The user reports manual QA and code-review approval for the hybrid retrieval flow. No aggregate 33-question metrics are recorded yet.
+- The dataset covers one PDF; add more documents, answerable/unanswerable questions, and cross-document cases before making broad quality claims.
+
+### 2026-12-18 — Keep Groq as the V1 answer model and move to retrieval evaluation
+
+- Retained Groq `openai/gpt-oss-120b` as the V1 answer generator based on the user's experience with the current integration.
+- Set the next retrieval milestone to compare dense, sparse, and RRF retrieval on a broader labeled question set.
+- The two pending answer checks were attempted from the current development runner, but it could not reach Groq. This network result does not establish provider health; review those cases through the local app when available.
 
 ### 2026-12-18 — Run the first live GPS RAG baseline
 
@@ -151,11 +166,11 @@
 | API design | Draft with local endpoints | [API_DESIGN.md](API_DESIGN.md) separates the current synchronous local API from the proposed hosted contracts. |
 | Local application foundation | Implemented in code; end-to-end verification pending | Next.js workspace, grounded answer/evidence, document detail, month-grouped Library with filtering, and email/password authentication UI. |
 | Authentication | Implemented; DB verification pending | Better Auth email/password, protected routes, session display, and sign-out. Requires configured MongoDB. |
-| RAG ingestion and dense retrieval | Implemented in code; end-to-end verification pending | Parsing, cleaning, parent-child chunking, Cloudflare Workers AI embeddings, Qdrant indexing/retry, and owner-scoped dense passage search. External service availability was not rechecked in this change. |
+| RAG ingestion and hybrid retrieval | Implemented; manual QA/reviewer pass reported | Parsing, cleaning, parent-child chunking, Cloudflare Workers AI embeddings, Qdrant dense + BM25 indexing/retry, owner-scoped dense/sparse/hybrid search, and RRF. Existing dense-only documents need reindexing; aggregate benchmark metrics remain pending. |
 | Grounded answer generation and citation rank validation | Implemented; prompt update needs live verification | Groq answers from retrieved evidence; system instructions forbid unstated inferences, and the server rejects sufficient answers without citations. Citation rank checks do not prove entailment; the update needs a live rerun. |
-| Sparse retrieval and RRF | Not started | Current search uses dense Qdrant retrieval only. |
-| Manual RAG evaluation seed | Initial run recorded; two answer checks pending | All five evidence anchors hit rank 1. Re-run tracker data flow after the fact-only prompt change and retry the quota-blocked connectivity answer. See [the run record](docs/evaluation/runs/2026-12-18-live-baseline.md). |
-| Automated evaluation harness | Not started | Add after the manual baseline confirms the dataset and scoring rules. |
+| Sparse retrieval and RRF | Implemented; manual QA/reviewer pass reported | Qdrant BM25 plus dense retrieval with RRF and selectable baselines. Run the 33-question comparison and record scores. |
+| Manual RAG evaluation seed | Initial five-question run recorded | All five evidence anchors hit rank 1; answer/citation review remains separate. See [the run record](docs/evaluation/runs/2026-12-18-live-baseline.md). |
+| Automated retrieval benchmark | Implemented locally; run pending | Authenticated local route compares 33 question anchors across dense, sparse, and hybrid modes; it reports Hit@8, MRR@8, and nDCG@8 without Groq. Results are pending reindex and live Qdrant execution. |
 | Hosted deployment | Not started | Vercel is the target; hosting path not yet verified. |
 
 ## Backlog
@@ -169,7 +184,8 @@
 | P1 | Verify authenticated upload, indexing, search, deletion, and Library interactions against live services. | Pending end-to-end verification |
 | P1 | Run the five-question manual evaluation seed; record retrieval hit@8, answer correctness, and citation support. | Initial run recorded: 5/5 retrieval hits; four answers passed. Re-run tracker data flow after the fact-only prompt update and retry the fifth answer after Groq quota resets. See the run record. |
 | P1 | Tune dense retrieval and parent/child chunk sizes using the baseline. | Keep provisional settings for now; recheck answers after the prompt update and complete the quota-blocked answer before tuning. |
-| P1 | Add lexical retrieval and Reciprocal Rank Fusion; compare dense, sparse, and hybrid results. | Planned after the dense baseline |
-| P1 | Build an automated evaluation harness and baseline report. | Planned after manual scoring rules are confirmed |
+| P1 | Reindex `IoT_Exam_Notes_SHORT.pdf` with BM25 vectors, then compare dense, sparse, and hybrid results. | Ready to run locally; Qdrant compatibility and results pending |
+| P1 | Run the 33-question retrieval benchmark and save its downloaded JSON report. | Benchmark implemented; no run recorded yet |
+| P1 | Review grounded answer faithfulness, citation support, and abstention behavior using representative supported and unsupported questions. | Pending live review; Groq remains the selected answer model |
 | P2 | Add reranking if evaluation shows a worthwhile improvement. | Planned |
 | P2 | Harden operations, privacy/deletion, monitoring, and verify Vercel plus worker deployment. | Planned |
