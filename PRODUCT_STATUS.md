@@ -1,11 +1,32 @@
 # CiteTrace — Product Status
 
-**Current stage:** Local UI, authentication, upload, cleaning, hierarchical chunking, preview, and dense embedding/Qdrant retrieval paths implemented. MongoDB ping and OpenAI API checks pass; Qdrant is reachable but the collection has not been created. End-to-end indexing and search are not yet verified.
-**Next milestone:** Upload a sample document, let indexing create the Qdrant collection, verify evidence search, and evaluate chunk sizes against representative questions; then add answer generation with validated citations.
+**Current stage:** Local UI, authentication, upload, cleaning, hierarchical chunking, dense retrieval, grounded answer generation, and a month-grouped document library are implemented in code. External service availability and end-to-end behavior still need verification.
+**Next milestone:** Validate the complete upload-to-answer flow and Library interactions with a small question set; use the results to tune retrieval before adding sparse search and RRF.
 **Deployment target:** Vercel after local validation.  
 **Last updated:** 2026-12-18
 
 ## Product updates
+
+### 2026-12-18 — Group uploaded documents in the Library
+
+- Added an authenticated Library page that groups the signed-in user's documents by upload month and supports filename filtering.
+- Kept document preview, indexing/retry, and deletion actions available from each Library row.
+- The Library route and its live MongoDB behavior still need end-to-end verification.
+
+### 2026-12-18 — Grounded answers with source links
+
+- Connected dense retrieval to Groq `openai/gpt-oss-120b` using server-side credentials and structured JSON output.
+- Prompted the model to use only retrieved passages, treat document contents as untrusted input, and cite factual claims with retrieved passage ranks.
+- The server rejects citations that do not map to retrieved results; the UI renders valid citations as links to the source passages.
+- When no passages match, CiteTrace returns an insufficient-evidence response without a model call. If Groq is unavailable or not configured, search still returns the evidence with a clear generation notice.
+- Code is implemented; live Groq behavior and answer quality have not been verified in this change. Citation rank checks do not verify whether a cited passage logically supports each claim.
+
+### 2026-12-18 — Keep the generated answer visible
+
+- Changed Groq output to include a structured `citationRanks` array instead of relying on inline `[1]` markers in the answer text.
+- A concise answer is kept visible even if Groq omits source ranks; the UI labels that case and points users to the evidence.
+- Collapsed the full retrieved-passage list by default so it does not overwhelm the answer. Citation links open the cited document passage directly.
+- Manual QA with the satellite-count question still needs to be rerun.
 
 ### 2026-12-18 — Keep core authentication; remove Better Auth Infrastructure
 
@@ -107,11 +128,12 @@
 | Product requirements | Draft | [PRD.md](PRD.md); review and open decisions remain. |
 | System design architecture | Draft | [SYSTEM_DESIGN_ARCHITECTURE.md](SYSTEM_DESIGN_ARCHITECTURE.md); providers and deployment details remain to be settled. |
 | Database design | Draft | [DATABASE_DESIGN.md](DATABASE_DESIGN.md); no schema or indexes provisioned. |
-| API design | Draft | [API_DESIGN.md](API_DESIGN.md); no endpoints implemented. |
-| Local application foundation | Implemented | Next.js app with Stitch-inspired workspace, answer/evidence, document detail, and email/password authentication UI. |
+| API design | Draft with local endpoints | [API_DESIGN.md](API_DESIGN.md) separates the current synchronous local API from the proposed hosted contracts. |
+| Local application foundation | Implemented in code; end-to-end verification pending | Next.js workspace, grounded answer/evidence, document detail, month-grouped Library with filtering, and email/password authentication UI. |
 | Authentication | Implemented; DB verification pending | Better Auth email/password, protected routes, session display, and sign-out. Requires configured MongoDB. |
-| RAG ingestion and dense retrieval | Implemented in code; end-to-end verification pending | Parsing, cleaning, parent-child chunking, configurable embeddings, Qdrant indexing/retry, and owner-scoped dense passage search. MongoDB and OpenAI checks pass; Qdrant is reachable but still needs its collection created during indexing. |
-| Answer generation, citation validation, sparse retrieval, and RRF | Not started | Dense search returns evidence only; no generated answers yet. |
+| RAG ingestion and dense retrieval | Implemented in code; end-to-end verification pending | Parsing, cleaning, parent-child chunking, Cloudflare Workers AI embeddings, Qdrant indexing/retry, and owner-scoped dense passage search. External service availability was not rechecked in this change. |
+| Grounded answer generation and citation rank validation | Implemented in code; end-to-end verification pending | Groq answers from retrieved evidence; citation links target returned passages. Claim-level citation support still needs evaluation. |
+| Sparse retrieval and RRF | Not started | Current search uses dense Qdrant retrieval only. |
 | Evaluation dataset and harness | Not started | Quality targets and baseline remain open. |
 | Hosted deployment | Not started | Vercel is the target; hosting path not yet verified. |
 
@@ -126,7 +148,7 @@
 | P1 | Verify local authenticated upload, embedding, Qdrant indexing, retry, search, and deletion against live services. | Ready for end-to-end verification with configured services |
 | P1 | Build question/evidence evaluation set; compare token-sized parent/child configurations and select a measured default. | Planned; current character targets are provisional |
 | P1 | Add lexical retrieval and Reciprocal Rank Fusion; measure dense, sparse, and hybrid retrieval. | Planned |
-| P1 | Implement evidence-grounded answers with validated citations and insufficient-evidence behavior. | Planned |
+| P1 | Verify grounded answer generation, citation links, and insufficient-evidence behavior against a representative question set. | Planned; implementation is in place, provider and answer quality checks remain |
 | P1 | Create evaluation corpus, harness, and baseline quality report. | Planned |
 | P2 | Add reranking if evaluation shows a worthwhile improvement. | Planned |
 | P2 | Harden operations, privacy/deletion, monitoring, and verify Vercel plus worker deployment. | Planned |

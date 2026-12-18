@@ -1,3 +1,4 @@
+import { Suspense } from "react";
 import Link from "next/link";
 import { CiteShell } from "@/components/cite-shell";
 import { DocumentUploader } from "@/components/document-uploader";
@@ -7,11 +8,20 @@ import { DocumentActions } from "@/components/document-actions";
 import { IndexDocumentButton } from "@/components/index-document-button";
 import { EvidenceSearch } from "@/components/evidence-search";
 import { connection } from "next/server";
+import { WorkspaceContentLoadingSkeleton } from "@/components/loading-skeletons";
 import { currentIndexStatus } from "@/lib/vector-index";
 
 type DocumentRow = { _id: string; originalName: string; extension: string; byteSize: number; status: string; indexStatus?: string; embeddingModel?: string; vectorCollection?: string; chunkCount: number; pageCount: number | null; createdAt: Date };
 
-export default async function WorkspacePage() {
+export default function WorkspacePage() {
+  return <CiteShell><div className="content-wrap">
+    <Suspense fallback={<WorkspaceContentLoadingSkeleton />}>
+      <WorkspaceContent />
+    </Suspense>
+  </div></CiteShell>;
+}
+
+async function WorkspaceContent() {
   await connection();
   const session = await getServerSession();
   let documents: DocumentRow[] = [];
@@ -22,7 +32,7 @@ export default async function WorkspacePage() {
   } catch { storageAvailable = false; }
   const ready = documents.filter((doc) => doc.status === "READY").length;
   const indexed = documents.filter((doc) => doc.status === "READY" && currentIndexStatus(doc) === "READY").length;
-  return <CiteShell><div className="content-wrap">
+  return <>
     <header className="page-heading"><div><div className="eyebrow">Research workspace</div><div className="heading-row"><h1>Document library</h1><span className="count-badge">{documents.length} documents</span></div><p>Upload sources to extract searchable, traceable passages.</p></div></header>
     <section className="panel upload-panel"><div><span className="eyebrow">Step 1 · Add documents</span><h2>Add source documents</h2><p>Original files stay in private local storage. Scanned PDFs need OCR, which is not enabled yet.</p></div><DocumentUploader /></section>
     {!storageAvailable && <p className="notice warning" role="status">Document storage is unavailable. Check the MongoDB connection and try again.</p>}
@@ -37,5 +47,5 @@ export default async function WorkspacePage() {
       </article>)}</div> : <div className="panel empty-documents"><b>No documents yet</b><p>Upload a PDF, DOCX, Markdown, or TXT file to create your first traceable passages.</p></div>}
     </section>
     <EvidenceSearch indexedDocumentCount={indexed} />
-  </div></CiteShell>;
+  </>;
 }
