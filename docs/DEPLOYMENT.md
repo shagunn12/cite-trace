@@ -4,43 +4,26 @@ This guide prepares the `main` release branch and `dev` preview branch for Verce
 
 ## Current readiness
 
-- The app has a hosted Cloudflare R2 upload path. Files are uploaded directly from the browser to private R2, then processed one at a time by the app.
+- The app has a hosted Tigris upload path. Files are uploaded directly from the browser to a private Tigris bucket, then processed one at a time by the app. The configured local bucket and credentials were verified with signed upload, copy, read, and delete operations.
+- The private `citetrace` bucket has browser `PUT` CORS for localhost and the CiteTrace domains, plus a one-day lifecycle expiration rule for abandoned objects under `pending/`.
 - Local uploads continue to use private `.local-storage/` files.
-- R2, Vercel, and the custom domain still need to be provisioned and verified. The app is not live yet.
+- Vercel and the custom domain still need to be provisioned and verified. The app is not live yet.
 - Ingestion and indexing still run synchronously in a Vercel Function. The route allows up to 300 seconds; durable background jobs remain a future reliability improvement.
 - The benchmark panel is removed from the Research screen. Dense, Sparse, and Hybrid (RRF) remain available. Benchmark scripts and reports are kept as development evaluation records.
 
-## 1. Create a private R2 bucket
+## 1. Tigris bucket setup (complete)
 
-1. In Cloudflare, open **R2 Object Storage** and create a private bucket for CiteTrace.
-2. Create an R2 S3 API token scoped to that bucket with **Object Read & Write** permissions. These S3 credentials are different from the Workers AI API token used for BGE-M3 embeddings.
-3. Record the R2 account ID, bucket name, access key ID, and secret access key in a password manager. Do not enable public bucket access.
-4. Add this CORS policy to the bucket, adjusting the origins only if the app will use different hostnames. Cloudflare documents origin patterns and browser-upload CORS in its [R2 CORS guide](https://developers.cloudflare.com/r2/buckets/cors/):
-
-```json
-[
-  {
-    "AllowedOrigins": [
-      "http://localhost:3000",
-      "https://citetrace.site",
-      "https://www.citetrace.site"
-    ],
-    "AllowedMethods": ["PUT"],
-    "AllowedHeaders": ["Content-Type"],
-    "ExposeHeaders": ["ETag"],
-    "MaxAgeSeconds": 3600
-  }
-]
-```
-
-5. Add a lifecycle rule to expire objects under the `pending/` prefix after one day. The app promotes completed uploads to `documents/`; the lifecycle rule removes abandoned uploads if a browser closes before processing finishes. See [R2 object lifecycles](https://developers.cloudflare.com/r2/buckets/object-lifecycles/).
-6. When testing Vercel Preview uploads, add that Preview deployment's exact HTTPS origin to `AllowedOrigins`. Avoid `https://*.vercel.app`, which trusts preview hosts across unrelated Vercel accounts.
+1. The private bucket `citetrace` is created and matches `TIGRIS_BUCKET` in local configuration. Do not enable public access. Tigris currently lists 5 GB of Standard storage, 10,000 Class A requests, and 100,000 Class B requests per month with no card required to start; usage beyond the free allowance is metered. Check the [current pricing](https://www.tigrisdata.com/pricing/) before deployment.
+2. The local Tigris credentials are configured in `.env.local`; keep them in a password manager and never commit them. The app uses the AWS S3 SDK with endpoint `https://t3.storage.dev` and region `auto`. These credentials are separate from the Cloudflare Workers AI token used for BGE-M3 embeddings.
+3. Bucket CORS allows `PUT` from `http://localhost:3000`, `https://citetrace.site`, and `https://www.citetrace.site`; it allows the `Content-Type` request header and exposes `ETag`. Tigris supports browser uploads through presigned S3 URLs and bucket CORS; see [Tigris object storage features](https://www.tigrisdata.com/features/).
+4. A lifecycle rule expires objects under the `pending/` prefix after one day. The app promotes completed uploads to `documents/`; expiration cleans abandoned uploads if a browser closes before processing finishes. Tigris supports object expiration through bucket lifecycle rules; see [its storage features](https://www.tigrisdata.com/features/).
+5. When testing Vercel Preview uploads, add that deployment's exact HTTPS origin to CORS. Avoid allowing all `*.vercel.app` origins.
 
 ## 2. Create the Vercel project
 
 1. In Vercel, import the GitHub repository `shagunn12/cite-trace`.
 2. Set the **Production Branch** to `main`. Vercel should create Preview deployments for changes pushed to `dev`; do day-to-day development on `dev` and merge reviewed changes to `main` when ready for Production.
-3. Keep the framework preset as Next.js and the Node.js runtime. The app uses Node APIs for PDF/DOCX parsing, MongoDB, and R2.
+3. Keep the framework preset as Next.js and the Node.js runtime. The app uses Node APIs for PDF/DOCX parsing, MongoDB, and S3-compatible Tigris storage.
 4. Before deploying, check MongoDB Atlas network access. The laptop IP allowlist entry does not authorize Vercel Functions. Use [Vercel Static IPs](https://vercel.com/docs/connectivity/static-ips) or Secure Compute and allow only their displayed egress IPs in Atlas; Vercel documents Static IPs for Pro and Enterprise. If Better Auth's MongoDB index setup runs during a Vercel build, enable Static IP routing for builds too or provision the required indexes before deployment. Do not use `0.0.0.0/0` to work around the allowlist. If that network feature is unavailable, choose a hosting/network setup with a fixed, allowlisted route to Atlas before production.
 5. Add the required environment variables below. Set production secrets in the **Production** scope; use separate development values in Preview when practical. Never reuse the local `BETTER_AUTH_SECRET` for production: generate a separate 32-byte value with `openssl rand -base64 32` directly in your terminal and paste it into Vercel's secret field.
 6. Deploy a Preview first. Test signup/sign-in, a document upload larger than 4.5 MiB, indexing, Dense/Sparse/Hybrid search, citations, and deletion. Fix any failed checks before promoting a production deployment.
@@ -65,10 +48,10 @@ Use `.env.example` as the source of truth for names. Production needs:
 | `QDRANT_COLLECTION` | `citetrace_chunks_bge_m3_v1`, matching the existing collection and embedding dimensions. |
 | `GROQ_API_KEY` | Groq API key. |
 | `GROQ_MODEL` | `openai/gpt-oss-120b`, unless intentionally changing the answer model. |
-| `R2_ACCOUNT_ID` | Cloudflare account ID for the R2 S3 endpoint. |
-| `R2_BUCKET` | Private bucket name from step 1. |
-| `R2_ACCESS_KEY_ID` | Bucket-scoped R2 S3 access key ID. |
-| `R2_SECRET_ACCESS_KEY` | Matching bucket-scoped R2 S3 secret. |
+| `TIGRIS_BUCKET` | Private bucket name from step 1, such as `citetrace-documents`. |
+| `TIGRIS_ACCESS_KEY_ID` | Bucket-scoped Tigris access key ID. |
+| `TIGRIS_SECRET_ACCESS_KEY` | Matching bucket-scoped Tigris secret key. |
+| `TIGRIS_ENDPOINT` | `https://t3.storage.dev`; the app defaults to this if omitted. |
 
 Do not set `BETTER_AUTH_API_KEY`; the optional Better Auth Infrastructure integration was removed. Email verification and password recovery are not configured because no email provider is connected.
 
@@ -84,11 +67,11 @@ Do not set `BETTER_AUTH_API_KEY`; the optional Better Auth Infrastructure integr
 
 - Sign up, sign in, refresh a protected page, and sign out.
 - Upload one PDF larger than 4.5 MiB and one small DOCX, Markdown, or TXT file. Confirm each appears in Library and progresses through extraction, cleaning, chunking, saving, and indexing.
-- Confirm source files are private in R2 and indexed passages appear only for the owning account.
+- Confirm source files are private in Tigris and indexed passages appear only for the owning account.
 - Ask one supported question and one question not covered by the documents. Check answer wording and citations against the passages.
 - Compare Dense, Sparse, and Hybrid retrieval; confirm a Groq quota/rate-limit error still leaves retrieved evidence inspectable.
 - Delete an indexed document and confirm it disappears from the Library and no longer appears in search.
-- Verify the production deployment uses `citetrace.site`, HTTPS, the production MongoDB/Qdrant services, and the private R2 bucket.
+- Verify the production deployment uses `citetrace.site`, HTTPS, the production MongoDB/Qdrant services, and the private Tigris bucket.
 
 ## Known production follow-up
 

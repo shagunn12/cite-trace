@@ -8,7 +8,7 @@
 
 This document defines the proposed persistence model for CiteTrace V1. MongoDB is the system of record for authentication and application metadata. Qdrant is a derived search index for chunk vectors and payload. Private object storage holds uploaded source files and, if needed, intermediate extraction artifacts.
 
-This is a logical design, not an applied schema or migration. The application currently writes `documents`, `document_parent_chunks`, and `document_chunks` records. Hosted R2 uploads are implemented, but the actual bucket/credentials are not provisioned; collections and chunks remain implementation-specific and may need migration to match this proposal. Confirm the exact Better Auth adapter schema, indexes, R2 account/bucket configuration, vector dimensions, sparse encoder format, and queue implementation before production use.
+This is a logical design, not an applied schema or migration. The application currently writes `documents`, `document_parent_chunks`, and `document_chunks` records. Hosted Tigris uploads are implemented, but the actual bucket/credentials are not provisioned; collections and chunks remain implementation-specific and may need migration to match this proposal. Confirm the exact Better Auth adapter schema, indexes, Tigris bucket/credential configuration, vector dimensions, sparse encoder format, and queue implementation before production use.
 
 ## 2. Storage responsibilities
 
@@ -88,7 +88,7 @@ type Document = {
   extension: "pdf" | "docx" | "md" | "txt";
   byteSize: number;
   checksumSha256: string;
-  storageProvider: "local" | "r2";
+  storageProvider: "local" | "tigris";
   objectKey: string;             // Private stable key; never a signed URL
   sourceVersion: number;
   status: "UPLOADING" | "QUEUED" | "PROCESSING" | "READY" | "FAILED" | "DELETING" | "DELETED";
@@ -347,7 +347,7 @@ Provide a reconciliation routine for stuck `UPLOADING`, expired `PROCESSING`, `D
 
 - Confirm exact Better Auth MongoDB collection/index requirements for the chosen version.
 - Decide default collection behavior and whether collection names must be unique per owner.
-- Cloudflare R2 is selected for hosted object storage and direct signed uploads are implemented; provision the account, private bucket, scoped credentials, CORS, and `pending/` lifecycle rule before deployment.
+- Tigris is selected for hosted object storage and direct signed uploads are implemented; provision the account, private bucket, bucket-scoped credentials, CORS, and `pending/` expiration rule before deployment.
 - Confirm BM25 inference and owner-filtered IDF corpus queries are supported by the configured Qdrant service; evaluate sparse retrieval quality against the benchmark.
 - Set dense vector dimensions, distance metric, payload text policy, and point ID scheme after model/encoder selection.
 - Decide whether query history is a V1 feature and what data it may persist.

@@ -135,7 +135,7 @@ These are proposed starting choices to make the project concrete. Confirm compat
 | Authentication | Better Auth with email and password | Use its MongoDB adapter; confirm account recovery and session configuration in system design. |
 | Primary database | MongoDB | Store users, collections, document records, ingestion state, and query metadata. |
 | Retrieval database | Qdrant | Store chunk representations and perform dense and sparse retrieval; combine ranked results with RRF. Validate sparse retrieval quality against the evaluation set. |
-| Original files | Local private storage in development; Cloudflare R2 for hosting | Keep uploads outside MongoDB; use R2's S3-compatible API through a storage adapter. |
+| Original files | Local private storage in development; Tigris for hosting | Keep uploads outside MongoDB; use Tigris's S3-compatible API through a storage adapter. |
 | Ingestion jobs | MongoDB-backed durable job records with a separate worker | Run a worker process locally and as a separate hosted worker; web requests enqueue work and return. Reassess the queue if measured load requires it. |
 | AI services | Cloudflare Workers AI `@cf/baai/bge-m3` for embeddings; Groq `openai/gpt-oss-120b` for evidence-grounded answer generation | Quotas and access depend on current provider terms and account limits. Keep providers configurable and do not promise a fixed free-use period. |
 
@@ -144,7 +144,7 @@ These are proposed starting choices to make the project concrete. Confirm compat
 - Maximum upload size: 20 MiB per file for V1; enforce on the server before persisting bytes.
 - Accept PDF, DOCX, Markdown, and plain text. Scanned PDFs without selectable text are reported as unsupported in V1; OCR is deferred.
 - Process synchronously for local development only, while recording ingestion state so work can move to a durable worker before hosted use.
-- Store originals under private local storage outside `public/`; hosted storage uses the same adapter with a private Cloudflare R2 bucket.
+- Store originals under private local storage outside `public/`; hosted storage uses the same adapter with a private Tigris bucket.
 - Preserve page numbers for PDF and heading/paragraph locations for text-like formats. Use versioned, overlapping chunks (initially 800 tokens with 120-token overlap) and evaluate before tuning.
 - Clean conservatively: normalize Unicode and line endings, remove extraction control characters and repeated whitespace, and repair likely PDF line-wrap hyphenation. Preserve headings, source page numbers, punctuation, and the untouched original; show processing metrics and chunk previews.
 

@@ -1,9 +1,9 @@
 # CiteTrace — Product Status
 
-**Current stage:** The local RAG flow is implemented, including ingestion, cleaning, hierarchical chunking, Cloudflare BGE-M3 embeddings, Qdrant dense and BM25 sparse indexing, hybrid retrieval with RRF, grounded Groq answers, and the month-grouped Library. The benchmark control is removed from the Research workflow; Dense, Sparse, and Hybrid remain available. Hosted R2 upload code and deployment instructions are prepared. `main` and `dev` currently point to the same release; `dev` is for development and Preview, while `main` is the Production release branch. R2, Vercel, and the custom domain are not yet configured or verified.
-**Next milestone:** Provision the private R2 bucket, scoped credentials, CORS, and pending-upload cleanup rule. Then create the Vercel project with `main` as Production and `dev` as Preview, add production environment variables, verify Preview, and connect `citetrace.site`. Synchronous ingestion is suitable for the current small V1 scope but should move to durable background jobs before broader use.
+**Current stage:** The local RAG flow is implemented, including ingestion, cleaning, hierarchical chunking, Cloudflare BGE-M3 embeddings, Qdrant dense and BM25 sparse indexing, hybrid retrieval with RRF, grounded Groq answers, and the month-grouped Library. The benchmark control is removed from the Research workflow; Dense, Sparse, and Hybrid remain available. The private Tigris bucket is configured and verified with the local credentials, including signed upload, copy, read, and delete operations. Bucket CORS and one-day cleanup for abandoned `pending/` objects are configured. `main` is the Production release branch and `dev` is for development and Preview. Vercel and the custom domain are not yet configured or verified.
+**Next milestone:** Create the Vercel project with `main` as Production and `dev` as Preview. Add the required production environment variables, allow Vercel's egress IPs in MongoDB Atlas, verify a Preview deployment, and connect `citetrace.site`. Synchronous ingestion is suitable for the current small V1 scope but should move to durable background jobs before broader use.
 **Deployment target:** Vercel at `https://citetrace.site`, after Preview verification.
-**Last updated:** 2026-12-18
+**Last updated:** 2026-12-19
 
 ## Product updates
 
@@ -19,7 +19,21 @@
 ### 2026-12-18 — Set release branch roles
 
 - Created the GitHub `main` branch at the same release commit as `dev` (`10cc10b`). Keep `dev` as the development and Preview branch; use `main` for reviewed Production releases.
-- Updated [the deployment guide](docs/DEPLOYMENT.md) to match this branch flow. No Vercel project or R2 resources have been provisioned yet.
+- Updated [the deployment guide](docs/DEPLOYMENT.md) to match this branch flow. No Vercel project or hosted object-storage resources have been provisioned yet.
+
+### 2026-12-18 — Switch hosted object storage to Tigris
+
+- Replaced the hosted Cloudflare R2 path with Tigris while keeping the AWS S3 SDK and the direct-to-storage upload flow. Local development continues to use private local-file storage.
+- The hosted integration expects a private bucket, bucket-scoped credentials, Tigris's S3-compatible endpoint, and a one-day expiration rule for abandoned `pending/` uploads. Cloudflare Workers AI remains the embedding provider and is unrelated to file storage.
+- Updated the deployment guide, environment example, API design, database design, system design, PRD, and README. Tigris account setup and bucket provisioning were completed on 2026-12-19; see the next update.
+
+### 2026-12-19 — Provision and verify Tigris storage
+
+- Created the private `citetrace` bucket using the local Tigris credentials.
+- Configured browser `PUT` CORS for localhost and the CiteTrace domains, with `Content-Type` allowed and `ETag` exposed.
+- Added a one-day lifecycle expiration rule for the `pending/` prefix.
+- Verified bucket access and ran a temporary signed upload, metadata check, copy, read, and cleanup cycle. The temporary objects were removed successfully.
+- Tigris credentials remain in `.env.local`; no secret values were printed or added to the repository. Vercel and domain setup remain outstanding.
 
 ### 2026-12-18 — Keep benchmark tooling out of the product workflow
 
@@ -199,7 +213,7 @@
 | Sparse retrieval and RRF | Implemented; benchmarked on one PDF | Qdrant BM25 plus dense retrieval with RRF and selectable baselines. Dense and hybrid scored 33/33 Hit@8; BM25 scored 32/33. See the run record for ranking metrics and limits. |
 | Manual RAG evaluation seed | Initial five-question run recorded | All five evidence anchors hit rank 1; answer/citation review remains separate. See [the run record](docs/evaluation/runs/2026-12-18-live-baseline.md). |
 | Automated retrieval benchmark | Implemented and run locally | Authenticated local route compares 33 question anchors across dense, sparse, and hybrid modes without Groq. On the corrected, reindexed PDF, dense and hybrid each scored 33/33 Hit@8; BM25 scored 32/33. Detailed metrics and the JSON output are saved under `docs/evaluation/runs/`. |
-| Hosted object storage | Implemented in code; provisioning and live verification pending | Direct-to-private-R2 upload and deletion are implemented; bucket, scoped credentials, CORS, and lifecycle rule remain to be configured. |
+| Hosted object storage | Implemented and verified locally | The private `citetrace` bucket, CORS, and one-day `pending/` expiration are configured. Signed upload, copy, read, and delete passed; production credentials still need to be added to Vercel. |
 | Hosted deployment | Prepared; external setup pending | See [deployment guide](docs/DEPLOYMENT.md). Vercel project is not linked, no Preview has been deployed, and `citetrace.site` is not connected. |
 
 ## Backlog
@@ -207,7 +221,7 @@
 | Priority | Work item | Status |
 | --- | --- | --- |
 | P0 | Review PRD scope and settle signup, collections, file limits, OCR, and query-history behavior. | Planned; open product decisions remain |
-| P0 | Provision the private R2 bucket, scoped credentials, CORS, and pending-object lifecycle rule. | R2 code is implemented; the current Cloudflare token lacks R2 management permission. |
+| P0 | Provision the private Tigris bucket, bucket-scoped credentials, CORS, and pending-object expiration rule. | Bucket, local credentials, CORS, and expiration are configured and verified; add production credentials in Vercel. |
 | P0 | Create the Vercel project with `main` as Production and `dev` as Preview, add production environment variables, verify Preview, and attach `citetrace.site`. | Pending external account setup; follow [deployment guide](docs/DEPLOYMENT.md) |
 | P1 | Move ingestion/indexing to durable background jobs with retries and observable job state. | Planned; current implementation is synchronous with a 300-second route maximum |
 | P0 | Define local environment and Next.js application foundation. | Complete |
