@@ -6,7 +6,7 @@ import { getDatabase } from "@/lib/mongodb";
 import type { Document as MongoDocument } from "mongodb";
 import { connection } from "next/server";
 import { deleteQdrantDocument, indexDocumentChunks, vectorServicesConfigured, VectorServiceError } from "@/lib/vector-index";
-import { cleanupPendingR2Upload, deleteR2Object, isOwnedPendingR2Object, objectStorageMode, promoteR2Upload, readR2Upload } from "@/lib/object-storage";
+import { cleanupPendingObject, deleteStoredObject, isOwnedPendingObject, objectStorageMode, promoteUploadedObject, readUploadedObject } from "@/lib/object-storage";
 interface AppDbDocument extends MongoDocument { _id: string }
 const MAX_BATCH_BYTES = 100 * 1024 * 1024;
 const MAX_MULTIPART_BODY_BYTES = MAX_BATCH_BYTES + 1024 * 1024;
@@ -35,16 +35,16 @@ export async function POST(request: Request) {
   try { session = await getServerSession(); }
   catch { return Response.json({ error: { code: "AUTH_UNAVAILABLE", message: "Authentication could not be reached. Check MongoDB and restart the server." } }, { status: 503 }); }
   if (!session) return Response.json({ error: { code: "UNAUTHORIZED", message: "Sign in to upload documents." } }, { status: 401 });
-  let storageMode: "local" | "r2";
+  let storageMode: "local" | "tigris";
   try { storageMode = objectStorageMode(); }
-  catch { return Response.json({ error: { code: "HOSTED_STORAGE_NOT_CONFIGURED", message: "Cloudflare R2 is required for hosted uploads. Configure the R2 storage variables, then redeploy." } }, { status: 503 }); }
+  catch { return Response.json({ error: { code: "HOSTED_STORAGE_NOT_CONFIGURED", message: "Tigris storage is required for hosted uploads. Configure the Tigris storage variables, then redeploy." } }, { status: 503 }); }
   const contentLength = Number(request.headers.get("content-length") ?? 0);
   if (contentLength > MAX_MULTIPART_BODY_BYTES) return Response.json({ error: { code: "BATCH_TOO_LARGE", message: "A batch can contain up to 100 MiB total." } }, { status: 413 });
 
   const contentType = request.headers.get("content-type") ?? "";
   let tasks: UploadTask[];
   if (contentType.includes("application/json")) {
-    if (storageMode !== "r2") return Response.json({ error: { code: "DIRECT_UPLOAD_UNAVAILABLE", message: "Direct-to-R2 uploads are not configured." } }, { status: 503 });
+    if (storageMode !== "tigris") return Response.json({ error: { code: "DIRECT_UPLOAD_UNAVAILABLE", message: "Direct-to-Tigris uploads are not configured." } }, { status: 503 });
     let parsed: unknown;
     try { parsed = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(await readBodyWithLimit(request, 32 * 1024))); }
     catch (error) {
@@ -55,7 +55,7 @@ export async function POST(request: Request) {
     if (!Array.isArray(uploads) || uploads.length < 1 || uploads.length > 10) return Response.json({ error: { code: "INVALID_UPLOADS", message: "Upload between 1 and 10 files at a time." } }, { status: 400 });
     const validated: UploadTask[] = [];
     for (const upload of uploads as Array<{ documentId?: unknown; fileName?: unknown; size?: unknown; objectKey?: unknown }>) {
-      if (typeof upload.fileName !== "string" || typeof upload.documentId !== "string" || !/^[0-9a-f-]{36}$/i.test(upload.documentId) || typeof upload.size !== "number" || !Number.isSafeInteger(upload.size) || upload.size < 1 || upload.size > MAX_UPLOAD_BYTES || typeof upload.objectKey !== "string" || !isOwnedPendingR2Object(session.user.id, upload.documentId, upload.objectKey)) {
+      if (typeof upload.fileName !== "string" || typeof upload.documentId !== "string" || !/^[0-9a-f-]{36}$/i.test(upload.documentId) || typeof upload.size !== "number" || !Number.isSafeInteger(upload.size) || upload.size < 1 || upload.size > MAX_UPLOAD_BYTES || typeof upload.objectKey !== "string" || !isOwnedPendingObject(session.user.id, upload.documentId, upload.objectKey)) {
         return Response.json({ error: { code: "INVALID_UPLOAD", message: "One of the prepared uploads is invalid. Select the files again." } }, { status: 400 });
       }
       const fileName = safeDisplayName(upload.fileName);
@@ -66,12 +66,12 @@ export async function POST(request: Request) {
         size: upload.size,
         documentId: upload.documentId,
         pendingObjectKey: upload.objectKey,
-        load: async () => new File([await readR2Upload(upload.objectKey as string, upload.size as number)], fileName, { type: type.mediaType }),
+        load: async () => new File([await readUploadedObject(upload.objectKey as string, upload.size as number)], fileName, { type: type.mediaType }),
       });
     }
     tasks = validated;
   } else {
-    if (storageMode !== "local") return Response.json({ error: { code: "DIRECT_UPLOAD_REQUIRED", message: "Upload files through the secure direct-to-R2 flow." } }, { status: 400 });
+    if (storageMode !== "local") return Response.json({ error: { code: "DIRECT_UPLOAD_REQUIRED", message: "Upload files through the secure direct-to-Tigris flow." } }, { status: 400 });
     let body: Uint8Array;
     try { body = await readBodyWithLimit(request, MAX_MULTIPART_BODY_BYTES); }
     catch (error) {
@@ -116,7 +116,7 @@ export async function POST(request: Request) {
             results.push(result);
             emit({ type: "file-result", fileIndex, result });
           } catch (error) {
-            if (task.pendingObjectKey) await cleanupPendingR2Upload(task.pendingObjectKey).catch(() => undefined);
+            if (task.pendingObjectKey) await cleanupPendingObject(task.pendingObjectKey).catch(() => undefined);
             const result: UploadResult = { fileName, ok: false, error: uploadError(error) };
             results.push(result);
             emit({ type: "file-result", fileIndex, result });
@@ -173,7 +173,7 @@ async function ingestOne(item: File, ownerId: string, onStage: (stage: Ingestion
   const documentId = storage?.documentId ?? randomUUID();
   let absolutePath: string | undefined;
   let storedObjectKey: string | undefined;
-  let storageProvider: "local" | "r2" = "local";
+  let storageProvider: "local" | "tigris" = "local";
   let database: Awaited<ReturnType<typeof getDatabase>> | undefined;
   let indexMayExist = false;
   const now = new Date();
@@ -188,8 +188,8 @@ async function ingestOne(item: File, ownerId: string, onStage: (stage: Ingestion
     const parents = chunked.parents;
     const chunks = chunked.children;
     if (storage?.pendingObjectKey) {
-      storedObjectKey = await promoteR2Upload(ownerId, documentId, storage.pendingObjectKey);
-      storageProvider = "r2";
+      storedObjectKey = await promoteUploadedObject(ownerId, documentId, storage.pendingObjectKey);
+      storageProvider = "tigris";
     } else {
       const stored = await storeOriginal(ownerId, documentId, filename, bytes);
       storedObjectKey = stored.objectKey;
@@ -227,7 +227,7 @@ async function ingestOne(item: File, ownerId: string, onStage: (stage: Ingestion
       const completed = await database.collection<AppDbDocument>("documents").updateOne({ _id: documentId, ownerId, status: "READY", indexStatus: "INDEXING" }, { $set: { indexStatus, indexedAt: indexStatus === "READY" ? new Date() : null, updatedAt: new Date() } });
       if (completed.modifiedCount !== 1) throw new Error("DOCUMENT_STATE_CHANGED");
     }
-    if (storage?.pendingObjectKey) await cleanupPendingR2Upload(storage.pendingObjectKey).catch(() => undefined);
+    if (storage?.pendingObjectKey) await cleanupPendingObject(storage.pendingObjectKey).catch(() => undefined);
     return { id: documentId, fileName: filename, extension: type.extension, byteSize: bytes.length, status: "READY", indexStatus, indexError, parentChunkCount: parents.length, chunkCount: chunks.length, pageCount: doc.pageCount, createdAt: now.toISOString() };
   } catch (error) {
     if (indexMayExist) await deleteQdrantDocument(documentId, ownerId).catch(() => undefined);
@@ -239,8 +239,8 @@ async function ingestOne(item: File, ownerId: string, onStage: (stage: Ingestion
       ]).catch(() => undefined);
     }
     if (absolutePath) await unlink(absolutePath).catch(() => undefined);
-    if (storageProvider === "r2" && storedObjectKey) await deleteR2Object(storedObjectKey).catch(() => undefined);
-    if (storage?.pendingObjectKey) await cleanupPendingR2Upload(storage.pendingObjectKey).catch(() => undefined);
+    if (storageProvider === "tigris" && storedObjectKey) await deleteStoredObject(storedObjectKey).catch(() => undefined);
+    if (storage?.pendingObjectKey) await cleanupPendingObject(storage.pendingObjectKey).catch(() => undefined);
     throw error;
   }
 }

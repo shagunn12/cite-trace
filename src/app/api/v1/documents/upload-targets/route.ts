@@ -2,7 +2,7 @@ import { connection } from "next/server";
 import { randomUUID } from "node:crypto";
 import { getServerSession } from "@/lib/server-session";
 import { MAX_UPLOAD_BYTES, getFileType, safeDisplayName } from "@/lib/ingestion";
-import { createR2UploadTarget, objectStorageMode } from "@/lib/object-storage";
+import { createObjectUploadTarget, objectStorageMode } from "@/lib/object-storage";
 
 const MAX_FILES = 10;
 const MAX_BATCH_BYTES = 100 * 1024 * 1024;
@@ -45,15 +45,15 @@ export async function POST(request: Request) {
     if (objectStorageMode() === "local") return Response.json({ data: { mode: "local" } }, { headers: { "Cache-Control": "no-store" } });
     const uploads = await Promise.all(files.map(async (file) => {
       const documentId = randomUUID();
-      const target = await createR2UploadTarget(session.user.id, documentId, file.name, file.mediaType);
+      const target = await createObjectUploadTarget(session.user.id, documentId, file.name, file.mediaType);
       return { documentId, fileName: file.name, size: file.size, objectKey: target.key, uploadUrl: target.uploadUrl, contentType: file.mediaType };
     }));
-    return Response.json({ data: { mode: "r2", uploads } }, { headers: { "Cache-Control": "no-store" } });
+    return Response.json({ data: { mode: "tigris", uploads } }, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof Error && error.message === "HOSTED_STORAGE_NOT_CONFIGURED") {
-      return Response.json({ error: { code: "HOSTED_STORAGE_NOT_CONFIGURED", message: "Cloudflare R2 is required for hosted uploads. Configure the R2 storage variables, then redeploy." } }, { status: 503 });
+      return Response.json({ error: { code: "HOSTED_STORAGE_NOT_CONFIGURED", message: "Tigris storage is required for hosted uploads. Configure the Tigris storage variables, then redeploy." } }, { status: 503 });
     }
-    return Response.json({ error: { code: "UPLOAD_SETUP_FAILED", message: "Could not prepare secure upload links. Check the R2 storage configuration and try again." } }, { status: 503 });
+    return Response.json({ error: { code: "UPLOAD_SETUP_FAILED", message: "Could not prepare secure upload links. Check the Tigris storage configuration and try again." } }, { status: 503 });
   }
 }
 

@@ -4,10 +4,10 @@ import { connection } from "next/server";
 import { getServerSession } from "@/lib/server-session";
 import { getDatabase } from "@/lib/mongodb";
 import { deleteQdrantDocument, VectorServiceError, vectorServicesConfigured } from "@/lib/vector-index";
-import { deleteR2Object } from "@/lib/object-storage";
+import { deleteStoredObject } from "@/lib/object-storage";
 import type { Document as MongoDocument } from "mongodb";
 
-interface StoredDocument extends MongoDocument { _id: string; ownerId: string; objectKey?: string; storageProvider?: "local" | "r2"; status?: string }
+interface StoredDocument extends MongoDocument { _id: string; ownerId: string; objectKey?: string; storageProvider?: "local" | "tigris"; status?: string }
 
 export async function DELETE(_request: Request, context: { params: Promise<{ id: string }> }) {
   await connection();
@@ -31,8 +31,8 @@ export async function DELETE(_request: Request, context: { params: Promise<{ id:
     await db.collection("document_chunks").deleteMany({ documentId: id, ownerId: session.user.id });
     await db.collection("document_parent_chunks").deleteMany({ documentId: id, ownerId: session.user.id });
     if (document.objectKey) {
-      if (document.storageProvider === "r2") {
-        await deleteR2Object(document.objectKey);
+      if (document.storageProvider === "tigris") {
+        await deleteStoredObject(document.objectKey);
       } else {
         const storageRoot = path.resolve(process.cwd(), ".local-storage");
         const objectPath = path.resolve(storageRoot, document.objectKey);

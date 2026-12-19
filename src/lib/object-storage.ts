@@ -3,27 +3,28 @@ import { CopyObjectCommand, DeleteObjectCommand, GetObjectCommand, HeadObjectCom
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import path from "node:path";
 
-const R2_ENV_KEYS = ["R2_ACCOUNT_ID", "R2_BUCKET", "R2_ACCESS_KEY_ID", "R2_SECRET_ACCESS_KEY"] as const;
+const TIGRIS_REQUIRED_ENV_KEYS = ["TIGRIS_BUCKET", "TIGRIS_ACCESS_KEY_ID", "TIGRIS_SECRET_ACCESS_KEY"] as const;
+const DEFAULT_TIGRIS_ENDPOINT = "https://t3.storage.dev";
 const MAX_OBJECT_BYTES = 20 * 1024 * 1024;
 
-type R2Config = { accountId: string; bucket: string; accessKeyId: string; secretAccessKey: string };
-let cachedClient: { config: R2Config; client: S3Client } | undefined;
+type TigrisConfig = { bucket: string; accessKeyId: string; secretAccessKey: string; endpoint: string };
+let cachedClient: { config: TigrisConfig; client: S3Client } | undefined;
 
-export function objectStorageMode(): "local" | "r2" {
-  const configured = R2_ENV_KEYS.map((key) => Boolean(process.env[key]?.trim()));
-  if (configured.every(Boolean)) return "r2";
+export function objectStorageMode(): "local" | "tigris" {
+  const configured = TIGRIS_REQUIRED_ENV_KEYS.map((key) => Boolean(process.env[key]?.trim()));
+  if (configured.every(Boolean)) return "tigris";
   if (configured.some(Boolean) || process.env.VERCEL) {
     throw new Error("HOSTED_STORAGE_NOT_CONFIGURED");
   }
   return "local";
 }
 
-export function r2UploadConfigured() {
-  return objectStorageMode() === "r2";
+export function tigrisUploadConfigured() {
+  return objectStorageMode() === "tigris";
 }
 
-export async function createR2UploadTarget(ownerId: string, documentId: string, filename: string, contentType: string) {
-  const { client, config } = getR2Client();
+export async function createObjectUploadTarget(ownerId: string, documentId: string, filename: string, contentType: string) {
+  const { client, config } = getTigrisClient();
   const ownerPrefix = ownerHash(ownerId);
   const safeFilename = path.basename(filename).replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120) || "document";
   const key = `pending/${ownerPrefix}/${documentId}/${randomUUID()}-${safeFilename}`;
@@ -34,12 +35,12 @@ export async function createR2UploadTarget(ownerId: string, documentId: string, 
   return { key, uploadUrl };
 }
 
-export function isOwnedPendingR2Object(ownerId: string, documentId: string, key: string) {
+export function isOwnedPendingObject(ownerId: string, documentId: string, key: string) {
   return key.startsWith(`pending/${ownerHash(ownerId)}/${documentId}/`) && !key.includes("..") && !key.includes("\\");
 }
 
-export async function readR2Upload(key: string, expectedSize: number) {
-  const { client, config } = getR2Client();
+export async function readUploadedObject(key: string, expectedSize: number) {
+  const { client, config } = getTigrisClient();
   const head = await client.send(new HeadObjectCommand({ Bucket: config.bucket, Key: key }));
   if (head.ContentLength !== expectedSize || expectedSize < 1 || expectedSize > MAX_OBJECT_BYTES) {
     throw new Error("UPLOADED_OBJECT_SIZE_MISMATCH");
@@ -51,62 +52,47 @@ export async function readR2Upload(key: string, expectedSize: number) {
   return Buffer.from(bytes);
 }
 
-export async function promoteR2Upload(ownerId: string, documentId: string, pendingKey: string) {
-  if (!isOwnedPendingR2Object(ownerId, documentId, pendingKey)) throw new Error("INVALID_STORAGE_KEY");
-  const { client, config } = getR2Client();
+export async function promoteUploadedObject(ownerId: string, documentId: string, pendingKey: string) {
+  if (!isOwnedPendingObject(ownerId, documentId, pendingKey)) throw new Error("INVALID_STORAGE_KEY");
+  const { client, config } = getTigrisClient();
   const permanentKey = pendingKey.replace(/^pending\//, "documents/");
   const copySource = encodeURIComponent(`${config.bucket}/${pendingKey}`).replace(/%2F/g, "/");
   await client.send(new CopyObjectCommand({ Bucket: config.bucket, Key: permanentKey, CopySource: copySource }));
   return permanentKey;
 }
 
-export async function deleteR2Object(key: string) {
-  const { client, config } = getR2Client();
+export async function deleteStoredObject(key: string) {
+  const { client, config } = getTigrisClient();
   await client.send(new DeleteObjectCommand({ Bucket: config.bucket, Key: key }));
 }
 
-export async function cleanupPendingR2Upload(key: string) {
+export async function cleanupPendingObject(key: string) {
   if (!key.startsWith("pending/") || key.includes("..") || key.includes("\\")) return;
-  await deleteR2Object(key);
+  await deleteStoredObject(key);
 }
 
 function ownerHash(ownerId: string) {
   return createHash("sha256").update(ownerId).digest("hex").slice(0, 24);
 }
 
-function getR2Client() {
-  const config: R2Config = {
-    accountId: process.env.R2_ACCOUNT_ID?.trim() ?? "",
-    bucket: process.env.R2_BUCKET?.trim() ?? "",
-    accessKeyId: process.env.R2_ACCESS_KEY_ID?.trim() ?? "",
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY?.trim() ?? "",
+function getTigrisClient() {
+  const config: TigrisConfig = {
+    bucket: process.env.TIGRIS_BUCKET?.trim() ?? "",
+    accessKeyId: process.env.TIGRIS_ACCESS_KEY_ID?.trim() ?? "",
+    secretAccessKey: process.env.TIGRIS_SECRET_ACCESS_KEY?.trim() ?? "",
+    endpoint: process.env.TIGRIS_ENDPOINT?.trim() || DEFAULT_TIGRIS_ENDPOINT,
   };
-  if (R2_ENV_KEYS.some((key) => !process.env[key]?.trim())) throw new Error("HOSTED_STORAGE_NOT_CONFIGURED");
-  if (!cachedClient || R2_ENV_KEYS.some((key) => cachedClient?.config[configKey(key)] !== configValue(config, key))) {
+  if (TIGRIS_REQUIRED_ENV_KEYS.some((key) => !process.env[key]?.trim())) throw new Error("HOSTED_STORAGE_NOT_CONFIGURED");
+  if (!cachedClient || Object.keys(config).some((key) => cachedClient?.config[key as keyof TigrisConfig] !== config[key as keyof TigrisConfig])) {
     cachedClient?.client.destroy();
     cachedClient = {
       config,
       client: new S3Client({
         region: "auto",
-        endpoint: `https://${config.accountId}.r2.cloudflarestorage.com`,
+        endpoint: config.endpoint,
         credentials: { accessKeyId: config.accessKeyId, secretAccessKey: config.secretAccessKey },
       }),
     };
   }
   return { client: cachedClient.client, config };
-}
-
-const CONFIG_KEYS: Record<typeof R2_ENV_KEYS[number], keyof R2Config> = {
-  R2_ACCOUNT_ID: "accountId",
-  R2_BUCKET: "bucket",
-  R2_ACCESS_KEY_ID: "accessKeyId",
-  R2_SECRET_ACCESS_KEY: "secretAccessKey",
-};
-
-function configKey(key: typeof R2_ENV_KEYS[number]): keyof R2Config {
-  return CONFIG_KEYS[key];
-}
-
-function configValue(config: R2Config, key: typeof R2_ENV_KEYS[number]) {
-  return config[configKey(key)];
 }

@@ -50,13 +50,13 @@ export function DocumentUploader() {
         body: JSON.stringify({ files: files.map((file) => ({ name: file.name, size: file.size })) }),
       });
       const preparedText = await preparedResponse.text();
-      let preparedPayload: { data?: { mode?: "local" | "r2"; uploads?: Array<{ documentId: string; fileName: string; size: number; objectKey: string; uploadUrl: string; contentType: string }> }; error?: { message?: string } };
+      let preparedPayload: { data?: { mode?: "local" | "tigris"; uploads?: Array<{ documentId: string; fileName: string; size: number; objectKey: string; uploadUrl: string; contentType: string }> }; error?: { message?: string } };
       try { preparedPayload = JSON.parse(preparedText); }
       catch { throw new Error(`Upload setup returned an unreadable response (HTTP ${preparedResponse.status}). Restart the app and check the server terminal.`); }
       if (!preparedResponse.ok) throw new Error(preparedPayload.error?.message ?? `Upload setup failed (HTTP ${preparedResponse.status}).`);
 
       const completedResults: UploadResult[] = [];
-      if (preparedPayload.data?.mode === "r2" && preparedPayload.data.uploads?.length === files.length) {
+      if (preparedPayload.data?.mode === "tigris" && preparedPayload.data.uploads?.length === files.length) {
         const uploads = preparedPayload.data.uploads;
         for (const [index, file] of files.entries()) {
           setActiveFileIndex(index);
@@ -68,7 +68,7 @@ export function DocumentUploader() {
               headers: { "Content-Type": uploads[index].contentType },
               body: file,
             });
-            if (!uploadResponse.ok) throw new Error(`Secure storage rejected this file (HTTP ${uploadResponse.status}). Check the R2 bucket CORS settings and retry.`);
+            if (!uploadResponse.ok) throw new Error(`Secure storage rejected this file (HTTP ${uploadResponse.status}). Check the Tigris bucket CORS settings and retry.`);
             setFileStages((current) => ({ ...current, [index]: "Uploaded" }));
 
             // Finalize one file per function request so a batch cannot exceed Vercel's
