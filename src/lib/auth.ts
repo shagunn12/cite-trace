@@ -7,12 +7,12 @@ const mongoDatabase = process.env.MONGODB_DATABASE ?? "citetrace";
 const authSecret = process.env.BETTER_AUTH_SECRET;
 const vercelHost = process.env.VERCEL_URL?.trim();
 const previewBaseUrl = process.env.VERCEL_ENV !== "production" && vercelHost ? `https://${vercelHost}` : undefined;
-const appBaseUrl = process.env.BETTER_AUTH_URL ?? previewBaseUrl ?? process.env.NEXT_PUBLIC_APP_URL ?? (vercelHost ? `https://${vercelHost}` : "http://localhost:3000");
+const appBaseUrl = process.env.BETTER_AUTH_URL ?? previewBaseUrl ?? process.env.APP_URL ?? (vercelHost ? `https://${vercelHost}` : "http://localhost:3000");
 
 function getTrustedOrigins() {
   const configuredOrigins = [
     process.env.BETTER_AUTH_URL,
-    process.env.NEXT_PUBLIC_APP_URL,
+    process.env.APP_URL,
     process.env.VERCEL_PROJECT_PRODUCTION_URL,
     process.env.VERCEL_URL,
     ...(process.env.BETTER_AUTH_TRUSTED_ORIGINS?.split(",") ?? []),

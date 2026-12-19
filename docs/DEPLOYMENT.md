@@ -39,7 +39,7 @@ Use `.env.example` as the source of truth for names. Production needs:
 | `MONGODB_DATABASE` | `citetrace` unless using another database name. |
 | `BETTER_AUTH_SECRET` | A new production-only random secret of at least 32 characters. |
 | `BETTER_AUTH_URL` | `https://citetrace.site` after the domain is attached. |
-| `NEXT_PUBLIC_APP_URL` | `https://citetrace.site` after the domain is attached. |
+| `APP_URL` | `https://citetrace.site` after the domain is attached. |
 | `CLOUDFLARE_ACCOUNT_ID` | Cloudflare account ID used for Workers AI. |
 | `CLOUDFLARE_API_TOKEN` | Workers AI token with permission to call the BGE-M3 embedding model. |
 | `CLOUDFLARE_EMBEDDING_MODEL` | `@cf/baai/bge-m3`, unless intentionally changing embedding models and rebuilding the Qdrant collection. |
